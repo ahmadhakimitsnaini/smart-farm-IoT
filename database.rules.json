@@ -1,0 +1,82 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "devices": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      "$device_id": {
+        "last_seen": { ".validate": "newData.isNumber()" }
+      }
+    },
+    "sensors": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      "latest": {
+        ".validate": "newData.hasChildren(['device_id', 'soil_moisture', 'temperature', 'humidity', 'tds', 'ec', 'timestamp'])",
+        "device_id": { ".validate": "newData.isString()" },
+        "soil_moisture": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+        "temperature": { ".validate": "newData.isNumber() && newData.val() >= -20 && newData.val() <= 80" },
+        "humidity": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100" },
+        "tds": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 1000" },
+        "ec": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2" },
+        "timestamp": { ".validate": "newData.isNumber()" }
+      }
+    },
+    "history": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      ".indexOn": ["timestamp"]
+    },
+    "controls": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      "mode": { ".validate": "newData.val() == 'MANUAL' || newData.val() == 'AUTO'" },
+      "irrigation_pump": { ".validate": "newData.isBoolean()" },
+      "duration_seconds": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 180" },
+      "updated_at": { ".validate": "newData.isNumber()" }
+    },
+    "actuator_status": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      "irrigation_pump": { ".validate": "newData.isBoolean()" },
+      "active_mode": { ".validate": "newData.val() == 'MANUAL' || newData.val() == 'AUTO'" },
+      "last_updated": { ".validate": "newData.isNumber()" },
+      "safety_lock": { ".validate": "newData.isBoolean()" }
+    },
+    "activity_logs": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      ".indexOn": ["timestamp"]
+    },
+    "notifications": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      ".indexOn": ["timestamp"],
+      "$notif_id": {
+        "type": { ".validate": "newData.val() == 'INFO' || newData.val() == 'WARNING' || newData.val() == 'ERROR'" },
+        "read": { ".validate": "newData.isBoolean()" }
+      }
+    },
+    "settings": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      "thresholds": {
+        "temperature": { ".validate": "newData.child('min').isNumber() && newData.child('max').isNumber() && newData.child('min').val() < newData.child('max').val()" },
+        "humidity": { ".validate": "newData.child('min').isNumber() && newData.child('max').isNumber() && newData.child('min').val() < newData.child('max').val()" },
+        "soil_moisture": { ".validate": "newData.child('min').isNumber() && newData.child('max').isNumber() && newData.child('min').val() < newData.child('max').val()" },
+        "tds": { ".validate": "newData.child('min').isNumber() && newData.child('max').isNumber() && newData.child('min').val() < newData.child('max').val()" }
+      }
+    },
+    "users": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid",
+        ".write": "auth != null && auth.uid == $uid"
+      }
+    },
+    "ai_insights": {
+      ".read": "auth != null",
+      ".write": "auth != null"
+    }
+  }
+}

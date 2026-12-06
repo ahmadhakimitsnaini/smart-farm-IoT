@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Masuk — Smart Farming Cabai</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="./js/tailwind-config.js"></script>
+    <link rel="stylesheet" href="./css/styles.css" />
+  </head>
+  <body class="bg-white text-dark-green min-h-screen">
+    <main class="min-h-screen grid grid-cols-1 lg:grid-cols-12">
+      <!-- Kolom Kiri: Form Login -->
+      <section
+        class="lg:col-span-5 xl:col-span-5 flex flex-col justify-between px-6 sm:px-12 lg:px-16 py-8 sm:py-10 bg-white"
+      >
+        <!-- Brand Lockup -->
+        <header>
+          <a href="index.html" class="inline-flex items-center gap-3 no-underline group">
+            <span
+              id="brand-leaf-icon"
+              class="w-10 h-10 rounded-xl bg-forest text-white flex items-center justify-center shadow-xs group-hover:bg-dark-green transition-colors"
+              aria-hidden="true"
+            ></span>
+            <span class="text-xl font-bold text-dark-green tracking-tight">Smart Farming</span>
+          </a>
+          <p class="mt-2.5 text-[10px] font-semibold tracking-[0.14em] text-sf-secondary uppercase">
+            GROW WITH INTELLIGENCE
+          </p>
+        </header>
+
+        <!-- Container Form -->
+        <div class="w-full max-w-[400px] mx-auto lg:mx-0 my-10">
+          <h1 class="text-3xl font-bold text-dark-green tracking-tight m-0">Welcome Back</h1>
+          <p class="text-sm text-sf-secondary mt-2 mb-7">
+            Masuk untuk melihat kabar terbaru kebun Anda.
+          </p>
+
+          <!-- Peringatan Konfigurasi Firebase (hanya tampil jika masih placeholder) -->
+          <div
+            id="firebase-config-banner"
+            class="hidden mb-5 px-4 py-3 rounded-xl bg-sf-warning border border-[#F5DFB0] text-sf-warning-text text-xs leading-relaxed"
+            role="status"
+          >
+            <strong class="font-semibold block mb-0.5">Konfigurasi Firebase belum diisi</strong>
+            Lengkapi <code class="font-mono">firebaseConfig</code> pada
+            <code class="font-mono">public/js/firebase-config.js</code> agar autentikasi &amp; RTDB aktif.
+          </div>
+
+          <!-- Pesan Error Form -->
+          <div
+            id="login-error"
+            class="hidden mb-5 px-4 py-3 rounded-xl bg-sf-error border border-[#F5C6C0] text-sf-error-text text-xs font-medium leading-relaxed"
+            role="alert"
+          ></div>
+
+          <form id="login-form" class="space-y-5" novalidate>
+            <div>
+              <label for="login-email" class="block text-xs font-medium text-dark-green mb-1.5">
+                Email
+              </label>
+              <input
+                id="login-email"
+                name="email"
+                type="email"
+                class="sf-input"
+                placeholder="budi@kebuncabai.id"
+                autocomplete="email"
+                required
+              />
+            </div>
+
+            <div>
+              <label for="login-password" class="block text-xs font-medium text-dark-green mb-1.5">
+                Password
+              </label>
+              <div class="relative">
+                <input
+                  id="login-password"
+                  name="password"
+                  type="password"
+                  class="sf-input pr-11"
+                  placeholder="••••••••••••"
+                  autocomplete="current-password"
+                  required
+                />
+                <button
+                  type="button"
+                  data-toggle-password="login-password"
+                  class="absolute inset-y-0 right-0 px-3.5 flex items-center text-sf-secondary hover:text-dark-green transition-colors bg-transparent border-0 cursor-pointer"
+                  aria-label="Tampilkan password"
+                ></button>
+              </div>
+              <div class="mt-2.5 flex justify-end">
+                <button
+                  type="button"
+                  id="forgot-password-btn"
+                  class="text-xs font-medium text-forest hover:text-dark-green bg-transparent border-0 p-0 cursor-pointer transition-colors"
+                >
+                  Forgot Password?
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              id="login-submit-btn"
+              class="sf-btn sf-btn-primary w-full py-3.5 text-sm"
+            >
+              Login
+            </button>
+          </form>
+
+          <p class="mt-6 text-center text-xs text-sf-secondary">
+            Belum punya akun?
+            <a
+              href="register.html"
+              class="ml-1.5 font-semibold text-forest hover:text-dark-green no-underline transition-colors"
+            >
+              Register
+            </a>
+          </p>
+        </div>
+
+        <!-- Footer -->
+        <footer class="text-xs text-sf-muted">
+          &copy; 2026 Smart Farming &middot; Tanam harapan, rawat dengan data.
+        </footer>
+      </section>
+
+      <!-- Kolom Kanan: Panel Visual Botanical -->
+      <aside class="hidden lg:flex lg:col-span-7 xl:col-span-7 p-6 bg-white">
+        <div
+          class="w-full rounded-[24px] bg-light-green px-12 xl:px-16 py-12 flex flex-col justify-between"
+        >
+          <div class="max-w-lg">
+            <p class="sf-eyebrow m-0">DARI KEBUN, UNTUK MASA DEPAN</p>
+            <h2 class="mt-4 text-4xl xl:text-[42px] font-bold text-dark-green leading-[1.15] tracking-tight mb-0">
+              Kebun terhubung.<br />Keputusan terarah.
+            </h2>
+            <p class="mt-4 text-sm xl:text-[15px] text-sf-secondary leading-relaxed mb-0">
+              Kenali kondisi cabai Anda secara real-time.<br />
+              Rawat dengan data, tumbuh bersama kecerdasan.
+            </p>
+          </div>
+
+          <div id="botanical-illustration" class="my-6 flex items-center justify-center"></div>
+
+          <div
+            class="bg-white rounded-2xl px-6 py-4 flex flex-wrap items-center justify-between gap-4 border border-sf-border/60 shadow-xs"
+          >
+            <div class="flex items-center gap-2 text-xs font-medium text-dark-green">
+              <span class="w-2 h-2 rounded-full bg-forest"></span>
+              <span>Pantau real-time</span>
+            </div>
+            <div class="flex items-center gap-2 text-xs font-medium text-dark-green">
+              <span class="text-forest">&#10022;</span>
+              <span>Analisis AI</span>
+            </div>
+            <div class="flex items-center gap-2 text-xs font-medium text-dark-green">
+              <span class="text-forest">&#9752;</span>
+              <span>Rawat lebih tepat</span>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <script type="module">
+      import { initLoginPage } from "./js/auth.js";
+      initLoginPage();
+    </script>
+  </body>
+</html>
