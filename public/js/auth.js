@@ -240,25 +240,28 @@ export function guardPublicAuthPage() {
  * @param {(user: import("firebase/auth").User) => void} onAuthenticated
  */
 export function guardProtectedPage(onAuthenticated) {
-  if (!isFirebaseConfigured()) {
-    const params = new URLSearchParams(window.location.search);
-    const wantsDemo = params.get("demo") === "1" || sessionStorage.getItem("sf_demo_mode") === "1";
-    if (wantsDemo) {
-      try {
-        sessionStorage.setItem("sf_demo_mode", "1");
-      } catch {
-        // ignore storage errors
-      }
-      if (typeof onAuthenticated === "function") {
-        onAuthenticated({
-          uid: "demo_budi",
-          displayName: "Budi Santoso",
-          email: "budi@kebuncabai.id",
-          isDemo: true,
-        });
-      }
-      return () => {};
+  const params = new URLSearchParams(window.location.search);
+  const explicitDemo = params.get("demo") === "1";
+  const wantsDemo = explicitDemo || (!isFirebaseConfigured() && sessionStorage.getItem("sf_demo_mode") === "1");
+
+  if (wantsDemo) {
+    try {
+      sessionStorage.setItem("sf_demo_mode", "1");
+    } catch {
+      // ignore storage errors
     }
+    if (typeof onAuthenticated === "function") {
+      onAuthenticated({
+        uid: "demo_budi",
+        displayName: "Budi Santoso",
+        email: "budi@kebuncabai.id",
+        isDemo: true,
+      });
+    }
+    return () => {};
+  }
+
+  if (!isFirebaseConfigured()) {
     window.location.replace("index.html");
     return () => {};
   }
@@ -340,10 +343,12 @@ function setButtonLoading(button, isLoading, defaultLabel, loadingLabel) {
 }
 
 /**
- * Menampilkan modal Lupa Password di halaman Login.
+ * Menampilkan modal Lupa Password di halaman Login (Figma 2:17518 — Overlay · Reset password).
  * @param {string} [prefillEmail]
  */
 function openForgotPasswordModal(prefillEmail = "") {
+  const isDemoPreview =
+    !isFirebaseConfigured() || new URLSearchParams(window.location.search).get("demo") === "1";
   const backdrop = document.createElement("div");
   backdrop.className = "sf-modal-backdrop";
   backdrop.setAttribute("role", "dialog");
@@ -351,37 +356,41 @@ function openForgotPasswordModal(prefillEmail = "") {
   backdrop.setAttribute("aria-labelledby", "forgot-modal-title");
 
   backdrop.innerHTML = `
-    <div class="sf-modal-card">
-      <div class="flex items-start justify-between gap-3 mb-3">
-        <div>
-          <h3 id="forgot-modal-title" class="text-lg font-semibold text-dark-green m-0">Reset Password</h3>
-          <p class="text-sm text-sf-secondary mt-1 mb-0">
-            Masukkan email terdaftar Anda. Tautan reset password akan dikirim melalui Firebase Authentication.
-          </p>
-        </div>
-        <button type="button" data-close-modal class="p-1.5 rounded-lg text-sf-secondary hover:bg-off-white" aria-label="Tutup modal">
-          ${ICONS.close}
-        </button>
+    <div class="sf-modal-card-figma">
+      <h3 id="forgot-modal-title" class="m-0 text-[24px] font-semibold leading-[1.5] text-[#18392B]">
+        Pulihkan akses akun
+      </h3>
+      <div class="mt-[21px] text-[13px] font-normal text-[#5E7064]">
+        <p class="m-0 leading-[1.5]">Masukkan email yang terdaftar untuk menerima</p>
+        <p class="m-0 leading-[1.5]">tautan reset password.</p>
       </div>
-      <form id="forgot-password-form" class="mt-4 space-y-4" novalidate>
-        <div id="forgot-error" class="hidden px-3.5 py-2.5 rounded-xl bg-sf-error text-sf-error-text text-xs font-medium" role="alert"></div>
-        <div id="forgot-success" class="hidden px-3.5 py-2.5 rounded-xl bg-light-green text-forest text-xs font-medium" role="status"></div>
+      <form id="forgot-password-form" class="mt-[27px]" novalidate>
+        <div id="forgot-error" class="hidden mb-4 px-3.5 py-2.5 rounded-xl bg-sf-error text-sf-error-text text-xs font-medium" role="alert"></div>
+        <div id="forgot-success" class="hidden mb-4 px-3.5 py-2.5 rounded-xl bg-light-green text-forest text-xs font-medium" role="status"></div>
         <div>
-          <label for="forgot-email" class="block text-xs font-medium text-dark-green mb-1.5">Email</label>
+          <label for="forgot-email" class="sr-only">Email terdaftar</label>
           <input
             id="forgot-email"
             type="email"
-            class="sf-input"
+            class="w-full h-[48px] bg-[#F8FAF8] border border-transparent focus:border-[#246B45] focus:bg-white rounded-[9px] px-[14px] text-[13px] text-[#18392B] placeholder:text-[#5E7064] outline-none transition-colors"
             placeholder="budi@kebuncabai.id"
             value="${escapeHtml(prefillEmail)}"
             required
           />
         </div>
-        <div class="flex items-center justify-end gap-2.5 pt-2">
-          <button type="button" data-close-modal class="sf-btn sf-btn-secondary">Batal</button>
-          <button type="submit" id="forgot-submit-btn" class="sf-btn sf-btn-primary">Kirim tautan reset</button>
+        <div class="mt-[29px]">
+          <button type="submit" id="forgot-submit-btn" class="sf-btn-figma-primary w-full">
+            Kirim tautan reset
+          </button>
         </div>
       </form>
+      <p class="m-0 mt-[32px] text-[11px] font-normal leading-[1.5] text-[#5E7064]">
+        ${
+          isDemoPreview
+            ? "Demo: email tidak benar-benar dikirim."
+            : "Tautan pemulihan akan dikirim ke alamat email terdaftar."
+        }
+      </p>
     </div>
   `;
 
@@ -396,9 +405,6 @@ function openForgotPasswordModal(prefillEmail = "") {
   backdrop.addEventListener("click", (e) => {
     if (e.target === backdrop) closeModal();
   });
-  backdrop.querySelectorAll("[data-close-modal]").forEach((el) => {
-    el.addEventListener("click", closeModal);
-  });
   document.addEventListener("keydown", onEsc);
 
   const form = backdrop.querySelector("#forgot-password-form");
@@ -412,9 +418,24 @@ function openForgotPasswordModal(prefillEmail = "") {
     setFormError(errEl, "");
     okEl?.classList.add("hidden");
 
+    const cleanEmail = String(emailInput?.value || "").trim();
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setFormError(errEl, "Masukkan alamat email yang valid.");
+      return;
+    }
+
+    if (isDemoPreview) {
+      if (okEl) {
+        okEl.textContent = "Simulasi berhasil: tautan reset password siap dikirim ke email Anda.";
+        okEl.classList.remove("hidden");
+      }
+      showToast("Simulasi reset password berhasil.", "success");
+      return;
+    }
+
     setButtonLoading(submitBtn, true, "Kirim tautan reset", "Mengirim...");
     try {
-      await requestPasswordReset(emailInput.value);
+      await requestPasswordReset(cleanEmail);
       if (okEl) {
         okEl.textContent = "Tautan reset password telah dikirim. Periksa kotak masuk atau folder spam email Anda.";
         okEl.classList.remove("hidden");

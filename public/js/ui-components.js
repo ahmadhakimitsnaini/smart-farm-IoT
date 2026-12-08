@@ -331,17 +331,30 @@ export function showToast(message, type = "info", durationMs = 4000) {
 }
 
 /**
- * Menampilkan modal konfirmasi bergaya UiUx/00.png ("Jalankan pompa?").
+ * Helper untuk merender baris teks aman (mendukung string atau array baris).
+ */
+function renderParagraphLines(linesOrText) {
+  const lines = Array.isArray(linesOrText) ? linesOrText : [String(linesOrText || "")];
+  return lines
+    .filter((line) => line !== null && line !== undefined && String(line).length > 0)
+    .map((line) => `<p class="m-0 leading-[1.5]">${escapeHtml(line)}</p>`)
+    .join("");
+}
+
+/**
+ * Menampilkan modal konfirmasi sesuai desain Figma:
+ * - State · Konfirmasi penyiraman (2:17465)
+ * - State · Konfirmasi hentikan pompa (2:17485)
  * Mengembalikan Promise<boolean>.
  */
 export function showConfirmModal({
-  title = "Konfirmasi tindakan",
+  eyebrow = "SIRAM KEBUN",
+  title = "Jalankan pompa air?",
   description = "",
+  safetyNote = "",
   targetMeta = "",
   confirmLabel = "Ya, kirim perintah",
   cancelLabel = "Batal",
-  variant = "primary",
-  icon = "water",
 } = {}) {
   return new Promise((resolve) => {
     if (typeof document === "undefined") {
@@ -349,33 +362,36 @@ export function showConfirmModal({
       return;
     }
 
+    const titleId = `sf-confirm-title-${Date.now()}`;
     const backdrop = document.createElement("div");
     backdrop.className = "sf-modal-backdrop";
     backdrop.setAttribute("role", "dialog");
     backdrop.setAttribute("aria-modal", "true");
+    backdrop.setAttribute("aria-labelledby", titleId);
 
-    const confirmBtnClass = variant === "danger" ? "sf-btn sf-btn-danger" : "sf-btn sf-btn-primary";
-    const iconSvg = ICONS[icon] || ICONS.water;
+    const noteContent = safetyNote || targetMeta;
 
     backdrop.innerHTML = `
-      <div class="sf-modal-card">
-        <div class="w-10 h-10 rounded-xl bg-light-green text-forest flex items-center justify-center mb-4">
-          ${iconSvg}
-        </div>
-        <h3 class="text-lg font-semibold text-dark-green m-0">${escapeHtml(title)}</h3>
+      <div class="sf-modal-card-figma">
+        ${
+          eyebrow
+            ? `<p class="m-0 text-[10px] font-semibold leading-[1.5] tracking-[0.04em] uppercase text-[#246B45]">${escapeHtml(eyebrow)}</p>`
+            : ""
+        }
+        <h3 id="${titleId}" class="m-0 mt-[19px] text-[25px] font-semibold leading-[1.5] text-[#18392B]">${escapeHtml(title)}</h3>
         ${
           description
-            ? `<p class="text-sm text-sf-secondary mt-2 mb-0 leading-relaxed">${escapeHtml(description)}</p>`
+            ? `<div class="mt-[16px] text-[13px] font-normal text-[#5E7064]">${renderParagraphLines(description)}</div>`
             : ""
         }
         ${
-          targetMeta
-            ? `<div class="mt-4 px-3 py-2.5 rounded-xl bg-off-white border border-sf-border text-xs text-sf-secondary">${escapeHtml(targetMeta)}</div>`
+          noteContent
+            ? `<div class="mt-[28px] rounded-[10px] bg-[#E8F3E9] px-[14px] py-[13px] text-[11px] font-normal text-[#246B45]">${renderParagraphLines(noteContent)}</div>`
             : ""
         }
-        <div class="mt-6 flex items-center justify-end gap-2.5">
-          <button type="button" data-modal-cancel class="sf-btn sf-btn-secondary">${escapeHtml(cancelLabel)}</button>
-          <button type="button" data-modal-confirm class="${confirmBtnClass}">${escapeHtml(confirmLabel)}</button>
+        <div class="mt-[37px] flex flex-col-reverse sm:flex-row items-stretch sm:items-center gap-[16px]">
+          <button type="button" data-modal-cancel class="sf-btn-figma-secondary w-full sm:w-[130px] shrink-0">${escapeHtml(cancelLabel)}</button>
+          <button type="button" data-modal-confirm class="sf-btn-figma-primary w-full sm:flex-1">${escapeHtml(confirmLabel)}</button>
         </div>
       </div>
     `;
@@ -399,6 +415,196 @@ export function showConfirmModal({
 
     document.body.appendChild(backdrop);
     backdrop.querySelector("[data-modal-confirm]")?.focus();
+  });
+}
+
+/**
+ * Menampilkan modal menunggu balasan ESP32 sesuai desain Figma:
+ * - State · Menunggu ESP32 ON (2:17475, currentStatus = "OFF")
+ * - State · Menunggu ESP32 OFF (2:17495, currentStatus = "ON")
+ * Mengembalikan controller `{ close() }` agar caller dapat menutup modal saat balasan diterima.
+ */
+export function showPendingCommandModal({
+  currentStatus = "OFF",
+  isDemo = false,
+  onSimulateReply = null,
+  onSimulateTimeout = null,
+} = {}) {
+  if (typeof document === "undefined") {
+    return { close: () => {} };
+  }
+
+  const titleId = `sf-pending-title-${Date.now()}`;
+  const backdrop = document.createElement("div");
+  backdrop.className = "sf-modal-backdrop";
+  backdrop.setAttribute("role", "dialog");
+  backdrop.setAttribute("aria-modal", "true");
+  backdrop.setAttribute("aria-labelledby", titleId);
+
+  const safeStatus = currentStatus === "ON" ? "ON" : "OFF";
+
+  backdrop.innerHTML = `
+    <div class="sf-modal-card-figma">
+      <p class="m-0 text-[11px] font-semibold leading-[1.5] text-[#9A640C] whitespace-pre">\u25CC  MENUNGGU BALASAN ESP32</p>
+      <h3 id="${titleId}" class="m-0 mt-[24px] text-[25px] font-semibold leading-[1.5] text-[#18392B]">Perintah telah dikirim</h3>
+      <div class="mt-[14px] text-[14px] font-normal text-[#5E7064]">
+        <p class="m-0 leading-[1.5]">Status aktual tetap ${safeStatus}. Jangan kirim ulang.</p>
+        <p class="m-0 leading-[1.5]">Perintah belum boleh dianggap berhasil.</p>
+      </div>
+      ${
+        isDemo
+          ? `
+            <p class="m-0 mt-[39px] text-[10px] font-semibold leading-[1.5] tracking-[0.04em] uppercase text-[#5E7064]">
+              ALUR DEMO \u00B7 PILIH SIMULASI BALASAN
+            </p>
+            <div class="mt-[20px] flex flex-col gap-[14px]">
+              <button type="button" data-sim-reply class="sf-btn-figma-primary w-full">Simulasikan balasan ESP32</button>
+              <button type="button" data-sim-timeout class="sf-btn-figma-secondary w-full">Simulasikan timeout</button>
+            </div>
+            <p class="m-0 mt-[26px] text-[11px] font-normal leading-[1.5] text-[#5E7064]">
+              Tidak terhubung ke perangkat nyata.
+            </p>
+          `
+          : `
+            <div class="mt-[32px] rounded-[10px] bg-[#FFF8EA] border border-[#F5DFB0] px-[14px] py-[13px] flex items-center gap-3 text-[12px] text-[#9A640C]">
+              <span class="sf-spinner shrink-0" aria-hidden="true"></span>
+              <span class="leading-[1.5]">Menunggu konfirmasi ESP32-01 melalui Firebase RTDB (batas waktu 15 detik)...</span>
+            </div>
+          `
+      }
+    </div>
+  `;
+
+  let closed = false;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    backdrop.remove();
+  };
+
+  if (isDemo) {
+    backdrop.querySelector("[data-sim-reply]")?.addEventListener("click", () => {
+      if (typeof onSimulateReply === "function") onSimulateReply();
+    });
+    backdrop.querySelector("[data-sim-timeout]")?.addEventListener("click", () => {
+      if (typeof onSimulateTimeout === "function") onSimulateTimeout();
+    });
+  }
+
+  document.body.appendChild(backdrop);
+  (backdrop.querySelector("[data-sim-reply]") || backdrop.querySelector(".sf-modal-card-figma"))?.focus?.();
+
+  return { close };
+}
+
+/**
+ * Menampilkan modal timeout perintah sesuai desain Figma:
+ * - State · Timeout perintah (2:17505)
+ * Mengembalikan Promise<void>.
+ */
+export function showTimeoutModal() {
+  return new Promise((resolve) => {
+    if (typeof document === "undefined") {
+      resolve();
+      return;
+    }
+
+    const titleId = `sf-timeout-title-${Date.now()}`;
+    const backdrop = document.createElement("div");
+    backdrop.className = "sf-modal-backdrop";
+    backdrop.setAttribute("role", "alertdialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.setAttribute("aria-labelledby", titleId);
+
+    backdrop.innerHTML = `
+      <div class="sf-modal-card-figma">
+        <p class="m-0 text-[11px] font-semibold leading-[1.5] text-[#9A640C] whitespace-pre">!  BALASAN TIDAK DITERIMA</p>
+        <h3 id="${titleId}" class="m-0 mt-[24px] text-[23px] font-semibold leading-[1.5] text-[#18392B]">Status perangkat belum pasti</h3>
+        <div class="mt-[14px] text-[13px] font-normal text-[#5E7064]">
+          <p class="m-0 leading-[1.5]">Periksa koneksi dan kondisi pompa di lapangan.</p>
+          <p class="m-0 leading-[1.5]">Jangan menyimpulkan perintah berhasil atau gagal.</p>
+        </div>
+        <div class="mt-[64px]">
+          <button type="button" data-timeout-close class="sf-btn-figma-secondary w-full">Kembali ke kontrol</button>
+        </div>
+      </div>
+    `;
+
+    const cleanup = () => {
+      document.removeEventListener("keydown", onKeyDown);
+      backdrop.remove();
+      resolve();
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") cleanup();
+    };
+
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) cleanup();
+    });
+    backdrop.querySelector("[data-timeout-close]")?.addEventListener("click", cleanup);
+    document.addEventListener("keydown", onKeyDown);
+
+    document.body.appendChild(backdrop);
+    backdrop.querySelector("[data-timeout-close]")?.focus();
+  });
+}
+
+/**
+ * Menampilkan modal konfirmasi pengaturan tersimpan sesuai desain Figma:
+ * - Overlay · Pengaturan tersimpan (2:17526)
+ * Mengembalikan Promise<void>.
+ */
+export function showSettingsSavedModal({ isDemo = false } = {}) {
+  return new Promise((resolve) => {
+    if (typeof document === "undefined") {
+      resolve();
+      return;
+    }
+
+    const titleId = `sf-saved-title-${Date.now()}`;
+    const backdrop = document.createElement("div");
+    backdrop.className = "sf-modal-backdrop";
+    backdrop.setAttribute("role", "dialog");
+    backdrop.setAttribute("aria-modal", "true");
+    backdrop.setAttribute("aria-labelledby", titleId);
+
+    const firstLine = isDemo
+      ? "Konfigurasi demo telah diperbarui."
+      : "Pengaturan dan ambang batas telah diperbarui.";
+
+    backdrop.innerHTML = `
+      <div class="sf-modal-card-figma">
+        <h3 id="${titleId}" class="m-0 text-[23px] font-semibold leading-[1.5] text-[#246B45] whitespace-pre">\u2713  Perubahan tersimpan</h3>
+        <div class="mt-[21px] text-[13px] font-normal text-[#5E7064]">
+          <p class="m-0 leading-[1.5]">${escapeHtml(firstLine)}</p>
+          <p class="m-0 leading-[1.5]">Tidak mengaktifkan pompa secara langsung.</p>
+        </div>
+        <div class="mt-[39px]">
+          <button type="button" data-saved-close class="sf-btn-figma-primary w-full">Tutup</button>
+        </div>
+      </div>
+    `;
+
+    const cleanup = () => {
+      document.removeEventListener("keydown", onKeyDown);
+      backdrop.remove();
+      resolve();
+    };
+
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") cleanup();
+    };
+
+    backdrop.addEventListener("click", (e) => {
+      if (e.target === backdrop) cleanup();
+    });
+    backdrop.querySelector("[data-saved-close]")?.addEventListener("click", cleanup);
+    document.addEventListener("keydown", onKeyDown);
+
+    document.body.appendChild(backdrop);
+    backdrop.querySelector("[data-saved-close]")?.focus();
   });
 }
 

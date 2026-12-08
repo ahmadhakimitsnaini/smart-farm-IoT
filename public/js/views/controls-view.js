@@ -21,6 +21,8 @@ import {
   tdsToEc,
 } from "../config-thresholds.js";
 import {
+  demoCancelPendingControl,
+  demoConfirmPendingControl,
   demoDispatchControl,
   demoToggleOnline,
   getEstimatedServerNow,
@@ -35,12 +37,15 @@ import {
   formatActivityTimeWIB,
   formatDuration,
   showConfirmModal,
+  showPendingCommandModal,
+  showTimeoutModal,
   showToast,
 } from "../ui-components.js";
 
 let rootEl = null;
 let unsubscribeStore = null;
 let selectedDurationSec = GUARDRAILS.DEFAULT_MANUAL_DURATION_SECONDS;
+let activePendingModal = null;
 
 /**
  * State transaksi Device Shadow yang sedang berjalan.
@@ -57,6 +62,13 @@ let shadowState = {
   timerId: null,
 };
 
+function closeActivePendingModal() {
+  if (activePendingModal) {
+    activePendingModal.close();
+    activePendingModal = null;
+  }
+}
+
 function clearPendingTimer() {
   if (shadowState.timerId) {
     clearTimeout(shadowState.timerId);
@@ -66,6 +78,10 @@ function clearPendingTimer() {
 
 function resetShadowState() {
   clearPendingTimer();
+  closeActivePendingModal();
+  if (isDemoMode()) {
+    demoCancelPendingControl();
+  }
   shadowState = {
     phase: "idle",
     message: "Jika balasan belum diterima, status pompa tidak berubah. Timeout 15 detik akan ditampilkan sebagai gagal.",
@@ -612,6 +628,7 @@ async function checkPendingConfirmation(state) {
 
   const completedCmd = { ...shadowState };
   clearPendingTimer();
+  closeActivePendingModal();
 
   // Cek jika perangkat menolak perintah ON karena safety_lock
   if (completedCmd.type === "PUMP_ON" && actuator.safety_lock && !actuator.irrigation_pump) {
@@ -662,6 +679,25 @@ async function recordManualActivityLog(state, action, durationSeconds) {
   }
 }
 
+async function handleCommandTimeout(commandId, showModal = true) {
+  if (shadowState.phase !== "pending" || shadowState.commandId !== commandId) return;
+  clearPendingTimer();
+  closeActivePendingModal();
+  if (isDemoMode()) {
+    demoCancelPendingControl();
+  }
+  shadowState.phase = "error";
+  shadowState.commandId = null;
+  shadowState.timerId = null;
+  shadowState.message =
+    "Timeout 15 detik: ESP32 tidak mengirim konfirmasi. Status pompa dikembalikan ke kondisi aktual terakhir.";
+  updateControlsUI(getState());
+  showToast("Perangkat tidak merespons dalam 15 detik.", "error", 5000);
+  if (showModal) {
+    await showTimeoutModal();
+  }
+}
+
 async function dispatchControlCommand({ type, payload, expectedPump = null, expectedMode = null, durationSeconds = 0 }) {
   const state = getState();
   if (!state.isOnline) {
@@ -670,7 +706,10 @@ async function dispatchControlCommand({ type, payload, expectedPump = null, expe
   }
 
   clearPendingTimer();
+  closeActivePendingModal();
   const commandId = generateCommandId();
+  const isPumpCommand = type === "PUMP_ON" || type === "PUMP_OFF";
+  const currentPumpStatus = state.actuatorStatus?.irrigation_pump ? "ON" : "OFF";
 
   shadowState = {
     phase: "pending",
@@ -680,23 +719,30 @@ async function dispatchControlCommand({ type, payload, expectedPump = null, expe
     expectedPump,
     expectedMode,
     durationSeconds,
-    timerId: setTimeout(() => {
-      if (shadowState.phase === "pending" && shadowState.commandId === commandId) {
-        shadowState.phase = "error";
-        shadowState.commandId = null;
-        shadowState.timerId = null;
-        shadowState.message =
-          "Timeout 15 detik: ESP32 tidak mengirim konfirmasi. Status pompa dikembalikan ke kondisi aktual terakhir.";
-        updateControlsUI(getState());
-        showToast("Perangkat tidak merespons dalam 15 detik.", "error", 5000);
-      }
-    }, GUARDRAILS.PENDING_TIMEOUT_MS),
+    timerId: isDemoMode() && isPumpCommand
+      ? null
+      : setTimeout(() => {
+          handleCommandTimeout(commandId, isPumpCommand);
+        }, GUARDRAILS.PENDING_TIMEOUT_MS),
   };
 
   updateControlsUI(state);
 
+  if (isPumpCommand) {
+    activePendingModal = showPendingCommandModal({
+      currentStatus: currentPumpStatus,
+      isDemo: isDemoMode(),
+      onSimulateReply: () => {
+        demoConfirmPendingControl();
+      },
+      onSimulateTimeout: () => {
+        handleCommandTimeout(commandId, true);
+      },
+    });
+  }
+
   if (isDemoMode()) {
-    demoDispatchControl(payload, commandId);
+    demoDispatchControl(payload, commandId, { autoConfirm: !isPumpCommand });
     return;
   }
 
@@ -709,6 +755,7 @@ async function dispatchControlCommand({ type, payload, expectedPump = null, expe
     });
   } catch (err) {
     clearPendingTimer();
+    closeActivePendingModal();
     shadowState.phase = "error";
     shadowState.commandId = null;
     shadowState.message = `Gagal mengirim perintah ke Firebase: ${err?.message || "kesalahan jaringan"}.`;
@@ -734,13 +781,20 @@ async function handleWateringClick() {
   updateStepBarUI();
 
   const confirmed = await showConfirmModal({
-    title: "Jalankan pompa?",
-    description: "Perintah hanya dikirim setelah konfirmasi. Tunggu balasan ESP32.",
-    targetMeta: `Target: ${workspaceName} · ${formatDuration(durationSec)}`,
+    eyebrow: "SIRAM KEBUN",
+    title: "Jalankan pompa air?",
+    description: [
+      `Kirim perintah penyiraman manual selama ${formatDuration(durationSec)}`,
+      `ke ESP32-01 di ${workspaceName}.`,
+    ],
+    safetyNote: [
+      "Status tidak berubah sebelum balasan ESP32.",
+      isDemoMode()
+        ? "Ini simulasi UI, bukan perintah ke perangkat nyata."
+        : "Perintah dikirim ke Firebase RTDB dan dibatasi guardrail keselamatan.",
+    ],
     confirmLabel: "Ya, kirim perintah",
     cancelLabel: "Batal",
-    variant: "primary",
-    icon: "water",
   });
 
   if (!confirmed) {
@@ -763,6 +817,33 @@ async function handleWateringClick() {
 async function handleEmergencyStop() {
   const state = getState();
   if (!state.isOnline || shadowState.phase === "pending") return;
+
+  shadowState.phase = "confirming";
+  shadowState.message = "Menunggu konfirmasi Anda sebelum mengirim perintah hentikan pompa.";
+  updateStepBarUI();
+
+  const confirmed = await showConfirmModal({
+    eyebrow: "HENTIKAN IRIGASI",
+    title: "Hentikan pompa air?",
+    description: [
+      "Kirim perintah OFF ke ESP32-01. Status tetap ON",
+      "sampai balasan perangkat diterima.",
+    ],
+    safetyNote: [
+      "Status tidak berubah sebelum balasan ESP32.",
+      isDemoMode()
+        ? "Ini simulasi UI, bukan perintah ke perangkat nyata."
+        : "Perintah OFF dikirim ke Firebase RTDB sampai balasan diterima.",
+    ],
+    confirmLabel: "Ya, hentikan pompa",
+    cancelLabel: "Batal",
+  });
+
+  if (!confirmed) {
+    resetShadowState();
+    updateControlsUI(getState());
+    return;
+  }
 
   await dispatchControlCommand({
     type: "PUMP_OFF",
