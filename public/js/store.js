@@ -33,6 +33,7 @@ let heartbeatTimer = null;
 let demoModeActive = false;
 let demoFullHistory = [];
 let demoPumpTimer = null;
+let demoPendingCommand = null;
 
 export function isDemoMode() {
   return demoModeActive;
@@ -511,7 +512,44 @@ export function demoToggleOnline() {
   notify("device");
 }
 
-export function demoDispatchControl(payload, commandId) {
+function applyDemoActuatorConfirmation(payload, commandId) {
+  if (!demoModeActive || !state.isOnline) return;
+  const prev = state.actuatorStatus || {};
+  const nextPump =
+    typeof payload.irrigation_pump === "boolean" ? payload.irrigation_pump : prev.irrigation_pump;
+  const nextMode = payload.mode || prev.active_mode || "AUTO";
+  const nextDur = Number(payload.duration_seconds) || 0;
+
+  state.actuatorStatus = {
+    ...prev,
+    irrigation_pump: Boolean(nextPump),
+    active_mode: nextMode,
+    remaining_seconds: nextPump ? nextDur : 0,
+    last_command_id: commandId,
+    last_updated: Date.now(),
+  };
+
+  if (typeof payload.irrigation_pump === "boolean") {
+    state.activityLogs = [
+      {
+        id: `demo_act_${Date.now()}`,
+        actuator: "irrigation_pump",
+        action: nextPump ? "ON" : "OFF",
+        duration_seconds: nextPump ? nextDur : 0,
+        trigger: "MANUAL",
+        actor: state.userProfile?.email || "budi@kebuncabai.id",
+        confirmed: true,
+        timestamp: Date.now(),
+      },
+      ...state.activityLogs,
+    ];
+    notify("activityLogs");
+  }
+
+  notify("actuatorStatus");
+}
+
+export function demoDispatchControl(payload, commandId, { autoConfirm = true } = {}) {
   if (!demoModeActive || !state.isOnline) return;
   const now = Date.now();
   state.controls = {
@@ -520,44 +558,59 @@ export function demoDispatchControl(payload, commandId) {
     command_id: commandId,
     updated_at: now,
   };
+  demoPendingCommand = { payload, commandId };
   notify("controls");
 
-  setTimeout(() => {
-    if (!demoModeActive || !state.isOnline) return;
-    const prev = state.actuatorStatus || {};
-    const nextPump =
-      typeof payload.irrigation_pump === "boolean" ? payload.irrigation_pump : prev.irrigation_pump;
-    const nextMode = payload.mode || prev.active_mode || "AUTO";
-    const nextDur = Number(payload.duration_seconds) || 0;
+  if (autoConfirm) {
+    if (demoPumpTimer) clearTimeout(demoPumpTimer);
+    demoPumpTimer = setTimeout(() => {
+      demoPumpTimer = null;
+      if (demoPendingCommand?.commandId === commandId) {
+        demoPendingCommand = null;
+        applyDemoActuatorConfirmation(payload, commandId);
+      }
+    }, 450);
+  }
+}
 
-    state.actuatorStatus = {
-      ...prev,
-      irrigation_pump: Boolean(nextPump),
-      active_mode: nextMode,
-      remaining_seconds: nextPump ? nextDur : 0,
-      last_command_id: commandId,
-      last_updated: Date.now(),
+export function demoConfirmPendingControl() {
+  if (!demoModeActive || !demoPendingCommand) return;
+  const { payload, commandId } = demoPendingCommand;
+  demoPendingCommand = null;
+  if (demoPumpTimer) {
+    clearTimeout(demoPumpTimer);
+    demoPumpTimer = null;
+  }
+  applyDemoActuatorConfirmation(payload, commandId);
+}
+
+export function demoCancelPendingControl() {
+  demoPendingCommand = null;
+  if (demoPumpTimer) {
+    clearTimeout(demoPumpTimer);
+    demoPumpTimer = null;
+  }
+}
+
+export function demoSaveSettings({ name, notificationPrefs, thresholds } = {}) {
+  if (!demoModeActive) return;
+  if (name) {
+    state.user = { ...(state.user || {}), displayName: name };
+    state.userProfile = {
+      ...(state.userProfile || {}),
+      name,
+      notification_prefs: notificationPrefs || state.userProfile?.notification_prefs,
     };
-
-    if (typeof payload.irrigation_pump === "boolean") {
-      state.activityLogs = [
-        {
-          id: `demo_act_${Date.now()}`,
-          actuator: "irrigation_pump",
-          action: nextPump ? "ON" : "OFF",
-          duration_seconds: nextPump ? nextDur : 0,
-          trigger: "MANUAL",
-          actor: state.userProfile?.email || "budi@kebuncabai.id",
-          confirmed: true,
-          timestamp: Date.now(),
-        },
-        ...state.activityLogs,
-      ];
-      notify("activityLogs");
+    notify("userProfile");
+  }
+  if (thresholds) {
+    state.thresholds = mergeThresholds(thresholds);
+    if (state.sensors) {
+      state.evaluation = evaluateAllSensors(state.sensors, state.thresholds);
     }
-
-    notify("actuatorStatus");
-  }, 450);
+    notify("thresholds");
+    notify("sensors");
+  }
 }
 
 export function demoMarkNotificationRead(notifId) {
