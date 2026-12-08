@@ -17,7 +17,7 @@
   --sf-surface: #ffffff;
 
   /* Borders & Dividers */
-  --sf-border: #e5ece7;
+  --sf-border: #e2eae3;
   --sf-border-strong: #d3e0d7;
 
   /* Text Hierarchy */
@@ -48,13 +48,13 @@
   --sf-radius-md: 12px;
   --sf-radius-lg: 16px;
   --sf-radius-xl: 20px;
-  --sf-shadow-xs: 0 1px 2px rgba(24, 57, 43, 0.04);
+  --sf-shadow-xs: 0 2px 10px rgba(23, 56, 33, 0.03);
   --sf-shadow-sm: 0 2px 8px rgba(24, 57, 43, 0.05);
   --sf-shadow-md: 0 12px 32px rgba(24, 57, 43, 0.12);
 
   /* Layout Dimensions */
-  --sf-sidebar-width: 260px;
-  --sf-topbar-height: 72px;
+  --sf-sidebar-width: 240px;
+  --sf-topbar-height: 80px;
 }
 
 /* Base Reset & Typography */
@@ -155,7 +155,7 @@ body {
 }
 
 .sf-btn-primary:disabled {
-  background-color: #c8d8cd;
+  background-color: #d6e4d8;
   color: #5e7064;
   opacity: 1;
 }
@@ -319,10 +319,23 @@ body {
   font-weight: 600;
 }
 
-.sf-nav-item svg {
-  width: 18px;
-  height: 18px;
+.sf-nav-item svg,
+.sf-nav-item img {
+  width: 20px;
+  height: 20px;
   flex-shrink: 0;
+}
+
+.sf-nav-item .nav-icon-active {
+  display: none;
+}
+
+.sf-nav-item.is-active .nav-icon-default {
+  display: none;
+}
+
+.sf-nav-item.is-active .nav-icon-active {
+  display: block;
 }
 
 /* Segmented Tabs (Hari Ini / 7 Hari / 30 Hari, Pembacaan / Penyiraman / Nutrisi) */

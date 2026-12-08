@@ -33,7 +33,7 @@ import {
 const SUGGESTED_PROMPTS = [
   "Bagaimana kondisi kelembapan tanah saat ini?",
   "Apakah tanaman perlu disiram?",
-  "Bagaimana kondisi nutrisi & perkebunan hari ini?",
+  "Bagaimana kondisi perkebunan hari ini?",
 ];
 
 let rootEl = null;
@@ -84,67 +84,70 @@ export function generateRuleBasedReply(question, state) {
   const moist = Number(sensors.soil_moisture);
   const tds = Number(sensors.tds);
   const ec = tdsToEc(tds);
+  const sensorTimeStr = formatTimeWIB(sensors.timestamp || getEstimatedServerNow());
+  const nextCheckStr = formatHourMinuteWIB(getEstimatedServerNow() + 30 * 60 * 1000);
 
   const evalTemp = evaluation.results.temperature;
   const evalHum = evaluation.results.humidity;
   const evalMoist = evaluation.results.soil_moisture;
   const evalTds = evaluation.results.tds;
 
-  // Intent 1: Penyiraman / Pompa / Irigasi / Kelembapan Tanah
-  if (/(siram|pompa|irigasi|air|lembap.*tanah|kelembapan tanah|tanah|kering|basah)/.test(q)) {
-    const trendText = moistTrend
-      ? moistTrend.delta < -1
-        ? ` Tren ${moistTrend.count} pembacaan terakhir menunjukkan penurunan dari ${Math.round(moistTrend.first)}% ke ${Math.round(moistTrend.last)}%.`
-        : moistTrend.delta > 1
-          ? ` Tren ${moistTrend.count} pembacaan terakhir meningkat dari ${Math.round(moistTrend.first)}% ke ${Math.round(moistTrend.last)}%.`
-          : ` Tren kelembapan tanah relatif stabil di sekitar ${Math.round(moistTrend.last)}%.`
-      : "";
+  const trendSentence = moistTrend
+    ? moistTrend.delta < -1
+      ? `Tren turun dari ${Math.round(moistTrend.first)}% menjadi ${Math.round(moistTrend.last)}%.`
+      : moistTrend.delta > 1
+        ? `Tren naik dari ${Math.round(moistTrend.first)}% menjadi ${Math.round(moistTrend.last)}%.`
+        : `Tren stabil di sekitar ${Math.round(moistTrend.last)}%.`
+    : "Belum cukup titik historis untuk membaca tren.";
 
+  // Intent 1A: Pertanyaan spesifik Kelembapan Tanah (Figma 2:17969)
+  if (/(kelembapan tanah|lembap.*tanah|kondisi tanah)/.test(q) && !/(siram|menyiram|pompa)/.test(q)) {
+    if (evalMoist.level === STATUS_LEVELS.CRITICAL && evalMoist.direction === "low") {
+      return {
+        title: `Data sensor terakhir menunjukkan kelembapan tanah ${Math.round(moist)}% pada ${sensorTimeStr}. ${trendSentence}`,
+        body: `Alasan: nilai ${Math.round(moist)}% berada di bawah ambang kritis (${thresholds.soil_moisture.min}%). Verifikasi media tanam sebelum menjalankan penyiraman 2 menit.`,
+      };
+    }
+    return {
+      title: `Data sensor terakhir menunjukkan kelembapan tanah ${Math.round(moist)}% pada ${sensorTimeStr}. ${trendSentence}`,
+      body: `Alasan: perubahan tren perlu dipantau, tetapi angka ini saja belum cukup untuk menyatakan tanaman kekurangan air.`,
+    };
+  }
+
+  // Intent 1B: Pertanyaan Kebutuhan Penyiraman / Pompa (Figma 2:18030)
+  if (/(siram|pompa|irigasi|air|kering|basah)/.test(q)) {
     if (actuator.safety_lock) {
       return {
-        title: "Pompa sedang terkunci (Safety Lock)",
-        body: `Kelembapan tanah saat ini ${Math.round(moist)}% (${evalMoist.label}, target ${thresholds.soil_moisture.min}–${thresholds.soil_moisture.max}%).${trendText} Namun Safety Lock sedang aktif karena batas durasi 180 detik tercapai — tunggu masa cooldown selesai sebelum menyiram kembali.`,
-        actionNote: "Pompa tidak dapat dinyalakan selama Safety Lock aktif.",
+        title: `Pompa sedang terkunci (Safety Lock) dengan kelembapan tanah ${Math.round(moist)}%.`,
+        body: `Alasan: batas durasi maksimum 180 detik telah tercapai. Tunggu masa cooldown selesai sebelum mengirim perintah penyiraman baru.`,
       };
     }
 
     if (actuator.irrigation_pump) {
       const rem = Number(actuator.remaining_seconds) || 0;
       return {
-        title: "Penyiraman sedang berlangsung",
-        body: `Kelembapan tanah saat ini ${Math.round(moist)}% dan pompa air sedang ON${rem > 0 ? ` (sisa ${formatDuration(rem)})` : ""}.${trendText} Pantau kenaikan kelembapan tanah setelah siklus selesai.`,
-        actionNote: "Anda dapat menghentikan pompa kapan saja lewat tombol Stop Darurat di menu Kontrol.",
+        title: `Penyiraman sedang berlangsung${rem > 0 ? ` (sisa ${formatDuration(rem)})` : ""} dengan kelembapan tanah ${Math.round(moist)}%.`,
+        body: `Alasan: pompa air sudah aktif dan terkonfirmasi ESP32. Pantau kenaikan kelembapan setelah siklus selesai.`,
       };
     }
 
     if (evalMoist.level === STATUS_LEVELS.CRITICAL && evalMoist.direction === "low") {
       return {
-        title: "Disarankan segera melakukan penyiraman",
-        body: `Kelembapan tanah berada di level Kritis (${Math.round(moist)}%, di bawah target ${thresholds.soil_moisture.min}%).${trendText} Disarankan memeriksa media tanam dan menyiram 2 menit melalui menu Kontrol Irigasi.`,
-        actionNote: "Saran AI tidak mengaktifkan pompa secara otomatis.",
-      };
-    }
-
-    if (evalMoist.level === STATUS_LEVELS.WARNING && evalMoist.direction === "low") {
-      return {
-        title: "Pantau dulu sebelum menyiram",
-        body: `Kelembapan tanah saat ini ${Math.round(moist)}% (zona Pantau, sedikit di bawah batas normal ${thresholds.soil_moisture.min}%).${trendText} Periksa kondisi fisik tanah dan pertimbangkan siram 1–2 menit bila tren terus turun.`,
-        actionNote: "Saran AI tidak mengaktifkan pompa secara otomatis.",
+        title: `Disarankan memeriksa media tanam dan menyiram 2 menit melalui menu Kontrol Irigasi.`,
+        body: `Alasan: kelembapan tanah ${Math.round(moist)}% berada di bawah batas aman ${thresholds.soil_moisture.min}%. ${trendSentence}`,
       };
     }
 
     if (evalMoist.direction === "high") {
       return {
-        title: "Tidak perlu menyiram (tanah terlalu basah)",
-        body: `Kelembapan tanah mencapai ${Math.round(moist)}% (di atas batas normal ${thresholds.soil_moisture.max}%).${trendText} Hindari penyiraman tambahan dan periksa drainase lahan cabai untuk mencegah busuk akar.`,
-        actionNote: "Pastikan drainase lancar dan pantau penurunan kadar air.",
+        title: `Tidak perlu menyiram saat ini karena kelembapan tanah sudah tinggi (${Math.round(moist)}%).`,
+        body: `Alasan: kadar air melebihi ambang normal ${thresholds.soil_moisture.max}%. Pastikan drainase lahan cabai berjalan lancar.`,
       };
     }
 
     return {
-      title: "Belum perlu menyiram saat ini",
-      body: `Kelembapan tanah berada di kondisi Normal (${Math.round(moist)}%, target ${thresholds.soil_moisture.min}–${thresholds.soil_moisture.max}%).${trendText} Pertahankan jadwal pemantauan rutin.`,
-      actionNote: "Saran AI tidak mengaktifkan pompa secara otomatis.",
+      title: `Belum ada dasar kuat untuk langsung menyiram. Periksa kembali pukul ${nextCheckStr} dan amati kondisi fisik tanah.`,
+      body: `Alasan: kelembapan ${Math.round(moist)}% perlu dibandingkan dengan fase tanaman, media tanam, dan ambang yang telah divalidasi (${thresholds.soil_moisture.min}–${thresholds.soil_moisture.max}%).`,
     };
   }
 
@@ -202,20 +205,19 @@ export function generateRuleBasedReply(question, state) {
     };
   }
 
-  // Intent 5 (Default / Ringkasan Perkebunan Hari Ini)
-  const insight = getRuleBasedInsight(state);
+  // Intent 5 (Default / Ringkasan Perkebunan Hari Ini — Figma 2:18091)
+  const modeLabel =
+    (actuator.active_mode || state.controls?.mode || "AUTO") === "AUTO" ? "otomatis" : "manual";
   const flagged = SENSOR_KEYS.filter(
     (k) => evaluation.results[k].level === STATUS_LEVELS.CRITICAL || evaluation.results[k].level === STATUS_LEVELS.WARNING
-  ).map((k) => `${SENSOR_META[k].label} (${formatSensorValue(k, sensors[k])} ${SENSOR_META[k].unit} · ${evaluation.results[k].label})`);
+  ).map((k) => `${SENSOR_META[k].label.toLowerCase()} (${formatSensorValue(k, sensors[k])} ${SENSOR_META[k].unit})`);
 
   return {
-    title: insight.headline,
-    body: `Ringkasan 4 sensor aktual: Suhu ${temp.toFixed(1)}°C (${evalTemp.label}), Kelembapan udara ${Math.round(hum)}% (${evalHum.label}), Kelembapan tanah ${Math.round(moist)}% (${evalMoist.label}), dan Nutrisi TDS ${Math.round(tds)} ppm / EC ${ec?.toFixed(2) ?? "—"} mS/cm (${evalTds.label}). ${
+    title: `Sensor mencatat suhu ${formatSensorValue("temperature", temp)}°C, udara ${Math.round(hum)}%, tanah ${Math.round(moist)}%, dan TDS ${Math.round(tds)} ppm. ESP32 ${state.isOnline ? "online" : "offline"}; pompa ${actuator.irrigation_pump ? "ON" : "OFF"} dengan mode ${modeLabel}.`,
+    body:
       flagged.length > 0
-        ? `Area yang perlu diperhatikan: ${flagged.join("; ")}.`
-        : "Seluruh parameter berada pada rentang optimal."
-    }`,
-    actionNote: "Anda dapat menanyakan topik spesifik: kelembapan tanah, penyiraman, nutrisi TDS, suhu udara, atau status ESP32.",
+        ? `Fokus hari ini: pantau ${flagged.join(", ")}. Dosis nutrisi otomatis belum dapat dijalankan karena perangkat pompa nutrisi belum terpasang.`
+        : `Fokus hari ini: pantau tren kelembapan tanah. Dosis nutrisi otomatis belum dapat dijalankan karena perangkat pompa nutrisi belum terpasang.`,
   };
 }
 
@@ -234,8 +236,8 @@ function renderTemplate(container) {
           </p>
         </div>
         <span id="ai-mode-badge" class="sf-badge sf-badge-normal self-start sm:self-auto">
-          <span class="w-3.5 h-3.5 inline-flex">${ICONS.ai}</span>
-          <span id="ai-mode-badge-text">Rule-Based · Fase 1</span>
+          <span aria-hidden="true">&#10023;</span>
+          <span id="ai-mode-badge-text">Agentic AI</span>
         </span>
       </div>
 
@@ -247,14 +249,14 @@ function renderTemplate(container) {
           <div class="flex items-center justify-between gap-3 pb-4 border-b border-sf-border">
             <div>
               <h2 class="text-base font-semibold text-dark-green m-0 flex items-center gap-2">
-                <span class="w-4 h-4 text-forest inline-flex">${ICONS.ai}</span>
+                <span class="text-forest" aria-hidden="true">&#10023;</span>
                 <span>Asisten kebun</span>
               </h2>
               <p id="ai-chat-context" class="text-xs text-sf-secondary mt-0.5 mb-0">
                 Konteks: ${escapeHtml(WORKSPACE_NAME)}
               </p>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex items-center gap-3">
               <button
                 type="button"
                 id="ai-reset-chat-btn"
@@ -269,32 +271,31 @@ function renderTemplate(container) {
           </div>
 
           <!-- Area Pesan & Konteks Sensor -->
-          <div id="ai-chat-scroll" class="space-y-4 max-h-[520px] overflow-y-auto pr-1">
+          <div id="ai-chat-scroll" class="space-y-4 max-h-[540px] overflow-y-auto pr-1">
             <!-- Sapaan Awal Asisten -->
-            <div class="rounded-2xl bg-off-white border border-sf-border/80 p-4 max-w-xl">
-              <p id="ai-welcome-title" class="text-sm font-semibold text-dark-green m-0">
+            <div class="rounded-[16px] bg-off-white px-5 py-4 max-w-[540px]">
+              <p id="ai-welcome-title" class="text-[13px] font-semibold text-dark-green m-0">
                 Halo. Ada yang ingin dipahami hari ini?
               </p>
-              <p class="text-xs sm:text-sm text-sf-secondary mt-1.5 mb-0 leading-relaxed">
-                Saya dapat membantu membaca tren 4 sensor aktual (DHT22, Soil Moisture, &amp; DFRobot SEN0244 TDS)
-                dan menjelaskan alasan di balik rekomendasi. Anda tetap memegang kendali.
+              <p class="text-xs text-sf-secondary mt-1.5 mb-0 leading-relaxed">
+                Saya dapat membantu membaca tren sensor dan menjelaskan alasan di balik rekomendasi. Anda tetap memegang kendali.
               </p>
             </div>
 
             <!-- Kartu Data Sensor Aktual -->
-            <div class="rounded-2xl bg-light-green border border-forest/10 p-4">
-              <p id="ai-sensor-strip-label" class="text-[11px] font-semibold tracking-wider text-forest uppercase m-0">
+            <div class="rounded-[14px] bg-light-green px-5 py-4">
+              <p id="ai-sensor-strip-label" class="text-[10px] font-semibold tracking-wider text-forest uppercase m-0">
                 DATA SENSOR AKTUAL
               </p>
-              <p id="ai-sensor-strip-values" class="text-sm sm:text-base font-bold text-dark-green mt-1.5 mb-1 sf-tabular">
+              <p id="ai-sensor-strip-values" class="text-[15px] font-semibold text-dark-green mt-1.5 mb-1.5 sf-tabular tracking-tight">
                 Menunggu pembacaan sensor dari ESP32-01...
               </p>
-              <p class="text-[11px] text-forest/80 m-0">
+              <p class="text-[11px] text-forest m-0">
                 Nilai pembacaan sensor aktual, bukan hasil prediksi AI.
               </p>
             </div>
 
-            <!-- Suggested Prompts -->
+            <!-- Suggested Prompts (otomatis tersembunyi saat percakapan aktif sesuai Figma 2:17969-18091) -->
             <div id="ai-prompts-section" class="space-y-2.5 pt-1">
               <p class="text-xs font-medium text-sf-secondary m-0">Mulai dengan pertanyaan ini</p>
               <div class="space-y-2">
@@ -303,7 +304,7 @@ function renderTemplate(container) {
                     <button
                       type="button"
                       data-ai-prompt="${escapeHtml(prompt)}"
-                      class="w-full text-left px-4 py-3 rounded-xl bg-white hover:bg-off-white border border-sf-border hover:border-forest/40 flex items-center justify-between gap-3 text-xs sm:text-sm font-medium text-dark-green cursor-pointer transition-colors"
+                      class="w-full text-left px-4 py-3 rounded-[12px] bg-white hover:bg-off-white border border-sf-border hover:border-forest/40 flex items-center justify-between gap-3 text-xs font-medium text-dark-green cursor-pointer transition-colors"
                     >
                       <span>${escapeHtml(prompt)}</span>
                       <span class="text-forest shrink-0" aria-hidden="true">&#8599;</span>
@@ -314,31 +315,34 @@ function renderTemplate(container) {
             </div>
 
             <!-- Daftar Percakapan Dinamis -->
-            <div id="ai-messages-list" class="space-y-3"></div>
+            <div id="ai-messages-list" class="space-y-4"></div>
           </div>
 
-          <!-- Form Input Pertanyaan -->
-          <div class="pt-2 border-t border-sf-border/70">
-            <form id="ai-chat-form" class="flex items-center gap-2.5">
+          <!-- Form Input Pertanyaan (Unified bar sesuai Figma) -->
+          <div class="pt-1">
+            <form
+              id="ai-chat-form"
+              class="flex items-center gap-2 rounded-[14px] bg-off-white border border-sf-border p-1.5 pl-4 focus-within:border-forest focus-within:bg-white transition-colors"
+            >
               <label for="ai-chat-input" class="sr-only">Tulis pertanyaan tentang kebun Anda</label>
               <input
                 id="ai-chat-input"
                 type="text"
-                class="sf-input flex-1"
+                class="flex-1 bg-transparent border-0 outline-none text-xs sm:text-[13px] text-dark-green placeholder:text-sf-muted py-2"
                 placeholder="Tulis pertanyaan tentang kebun Anda..."
                 autocomplete="off"
               />
               <button
                 type="submit"
                 id="ai-send-btn"
-                class="w-11 h-11 rounded-xl bg-forest hover:bg-dark-green text-white flex items-center justify-center border-0 cursor-pointer shrink-0 transition-colors"
+                class="w-9 h-9 rounded-[10px] bg-forest hover:bg-dark-green text-white flex items-center justify-center border-0 cursor-pointer shrink-0 transition-colors"
                 aria-label="Kirim pertanyaan"
               >
                 ${ICONS.send}
               </button>
             </form>
-            <p class="text-[11px] text-sf-muted mt-2.5 mb-0">
-              Rekomendasi AI dapat keliru. Selalu periksa kondisi lapangan sebelum mengambil tindakan.
+            <p class="text-[11px] text-sf-secondary mt-2.5 mb-0">
+              Rekomendasi AI dapat keliru. Selalu periksa kondisi lapangan.
             </p>
           </div>
         </section>
@@ -347,44 +351,44 @@ function renderTemplate(container) {
         <aside class="lg:col-span-4 space-y-5">
           <!-- Kartu 1: Ringkasan Analisis -->
           <article class="sf-card-soft p-6 space-y-3">
-            <span class="inline-flex items-center gap-1.5 text-xs font-semibold text-forest">
-              <span class="w-4 h-4 inline-flex">${ICONS.ai}</span>
+            <span class="inline-flex items-center gap-1.5 text-sm font-semibold text-forest">
+              <span aria-hidden="true">&#10023;</span>
               <span>Ringkasan analisis</span>
             </span>
-            <h3 id="ai-card-summary-title" class="text-xl font-bold text-dark-green leading-snug m-0">
+            <h3 id="ai-card-summary-title" class="text-[22px] font-bold text-dark-green leading-snug m-0 tracking-tight">
               Memuat analisis kebun...
             </h3>
-            <p id="ai-card-summary-body" class="text-xs sm:text-sm text-forest/90 leading-relaxed m-0">
+            <p id="ai-card-summary-body" class="text-xs text-forest leading-relaxed m-0">
               Menunggu data sensor aktual dari perangkat.
             </p>
-            <div class="pt-1">
+            <div class="pt-2">
               <span
                 id="ai-card-source-pill"
-                class="inline-flex items-center px-3 py-1 rounded-full bg-white text-[10px] font-semibold tracking-wider text-forest uppercase border border-sf-border/60"
+                class="inline-flex items-center px-3.5 py-1 rounded-full bg-white text-[10px] font-semibold tracking-wider text-forest uppercase"
               >
-                REKOMENDASI RULE-BASED
+                REKOMENDASI AI
               </span>
             </div>
           </article>
 
           <!-- Kartu 2: Kapan Sebaiknya Menyiram? -->
           <article class="sf-card p-6 space-y-3">
-            <h3 class="text-base font-semibold text-dark-green m-0">Kapan sebaiknya menyiram?</h3>
-            <p id="ai-card-water-headline" class="text-base font-bold text-forest m-0">
+            <h3 class="text-[15px] font-semibold text-dark-green m-0">Kapan sebaiknya menyiram?</h3>
+            <p id="ai-card-water-headline" class="text-base font-semibold text-forest m-0">
               Menunggu data kelembapan
             </p>
             <div>
-              <p class="text-[11px] font-semibold text-sf-muted uppercase tracking-wider m-0">Alasan</p>
-              <p id="ai-card-water-reason" class="text-xs sm:text-sm text-sf-secondary mt-1 mb-0 leading-relaxed">
+              <p class="text-[11px] font-normal text-sf-secondary m-0">Alasan</p>
+              <p id="ai-card-water-reason" class="text-xs text-sf-secondary mt-1 mb-0 leading-relaxed">
                 Menunggu pembacaan sensor kelembapan tanah untuk menyusun saran.
               </p>
             </div>
-            <div class="pt-2 border-t border-sf-border/70 flex items-center justify-between gap-2 flex-wrap">
-              <span class="text-[11px] text-forest font-medium">Tidak mengaktifkan pompa otomatis.</span>
+            <div class="pt-2 flex items-center justify-between gap-2 flex-wrap">
+              <span class="text-[11px] text-forest">Tidak mengaktifkan pompa secara otomatis.</span>
               <button
                 type="button"
                 id="ai-goto-controls-btn"
-                class="text-xs font-semibold text-forest hover:text-dark-green bg-transparent border-0 p-0 cursor-pointer"
+                class="text-[11px] font-semibold text-forest hover:text-dark-green bg-transparent border-0 p-0 cursor-pointer"
               >
                 Buka Kontrol &rarr;
               </button>
@@ -393,15 +397,15 @@ function renderTemplate(container) {
 
           <!-- Kartu 3: Bagaimana Kebutuhan Nutrisi? -->
           <article class="sf-card p-6 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="text-base font-semibold text-dark-green m-0">Bagaimana kebutuhan nutrisi?</h3>
-              <span id="ai-card-nutr-badge" class="sf-badge sf-badge-muted">Menunggu</span>
+            <h3 class="text-[15px] font-semibold text-dark-green m-0">Bagaimana kebutuhan nutrisi?</h3>
+            <div>
+              <span id="ai-card-nutr-badge" class="sf-badge sf-badge-muted">Data belum cukup</span>
             </div>
-            <p id="ai-card-nutr-body" class="text-xs sm:text-sm text-sf-secondary m-0 leading-relaxed">
+            <p id="ai-card-nutr-body" class="text-xs text-sf-secondary m-0 leading-relaxed">
               Membaca kadar TDS (DFRobot SEN0244) untuk memperkirakan kebutuhan larutan nutrisi manual.
             </p>
-            <p class="text-[11px] text-forest font-medium pt-2 border-t border-sf-border/70 m-0">
-              Pompa nutrisi belum terpasang; sesuaikan pemupukan secara manual.
+            <p class="text-[11px] text-forest pt-1 m-0">
+              Tidak ada saran dosis tanpa dukungan data.
             </p>
           </article>
         </aside>
@@ -412,35 +416,39 @@ function renderTemplate(container) {
 
 function renderMessages() {
   const listEl = rootEl?.querySelector("#ai-messages-list");
+  const promptsEl = rootEl?.querySelector("#ai-prompts-section");
   const resetBtn = rootEl?.querySelector("#ai-reset-chat-btn");
   const scrollEl = rootEl?.querySelector("#ai-chat-scroll");
   if (!listEl) return;
 
-  resetBtn?.classList.toggle("hidden", chatMessages.length === 0);
+  const hasMessages = chatMessages.length > 0;
+  resetBtn?.classList.toggle("hidden", !hasMessages);
+  promptsEl?.classList.toggle("hidden", hasMessages);
 
   listEl.innerHTML = chatMessages
     .map((msg) => {
       if (msg.role === "user") {
         return `
           <div class="flex justify-end">
-            <div class="max-w-[82%] rounded-2xl rounded-br-md bg-forest text-white px-4 py-3 text-xs sm:text-sm leading-relaxed">
+            <div class="w-full sm:w-[76%] rounded-[14px] bg-forest text-white px-5 py-3.5 text-xs sm:text-[13px] font-medium leading-relaxed">
               <p class="m-0">${escapeHtml(msg.text)}</p>
-              <span class="block text-[10px] text-white/75 mt-1 text-right sf-tabular">${escapeHtml(msg.time)}</span>
             </div>
           </div>
         `;
       }
       return `
         <div class="flex justify-start">
-          <div class="max-w-[88%] rounded-2xl rounded-bl-md bg-off-white border border-sf-border px-4 py-3.5 text-xs sm:text-sm leading-relaxed space-y-1.5">
-            <p class="font-semibold text-dark-green m-0">${escapeHtml(msg.title)}</p>
+          <div class="w-full rounded-[16px] bg-off-white border border-[#EBF1EC] px-5 py-4 text-xs sm:text-[13px] leading-relaxed space-y-2.5">
+            <p class="text-[10px] font-semibold tracking-wider text-forest uppercase m-0">
+              &#10023; REKOMENDASI AI &middot; BUKAN DATA SENSOR
+            </p>
+            <p class="text-dark-green m-0">${escapeHtml(msg.title)}</p>
             <p class="text-sf-secondary m-0">${escapeHtml(msg.body)}</p>
             ${
               msg.actionNote
                 ? `<p class="text-[11px] text-forest font-medium pt-1.5 border-t border-sf-border/70 m-0">${escapeHtml(msg.actionNote)}</p>`
                 : ""
             }
-            <span class="block text-[10px] text-sf-muted sf-tabular">${escapeHtml(msg.time)} · Rule-Based Engine</span>
           </div>
         </div>
       `;
@@ -492,7 +500,7 @@ function updateAiCardsUI(state) {
   const isAgenticBackend = Boolean(remoteAi && remoteAi.source && remoteAi.source !== "RULE_BASED");
   const modeBadgeText = rootEl.querySelector("#ai-mode-badge-text");
   if (modeBadgeText) {
-    modeBadgeText.textContent = isAgenticBackend ? "Agentic AI · Live" : "Agentic AI · Rule-Based";
+    modeBadgeText.textContent = isAgenticBackend ? "Agentic AI · Live" : "Agentic AI";
   }
 
   // Pill waktu & Strip Sensor Aktual
@@ -545,7 +553,7 @@ function updateAiCardsUI(state) {
           ? ` Kelembapan tanah berubah dari ${Math.round(moistTrend.first)}% ke ${Math.round(moistTrend.last)}%.`
           : "";
       sumBody.textContent = `${fallback.summary}${trendSuffix}`;
-      sourcePill.textContent = "REKOMENDASI RULE-BASED";
+      sourcePill.textContent = "REKOMENDASI AI";
     }
   }
 
@@ -559,14 +567,15 @@ function updateAiCardsUI(state) {
         "Menunggu pembacaan kelembapan tanah dari perangkat ESP32-01 sebelum merekomendasikan waktu penyiraman.";
     } else {
       const moistEval = state.evaluation.results.soil_moisture;
+      const nextTime = formatHourMinuteWIB(getEstimatedServerNow() + 30 * 60 * 1000);
       if (moistEval.level === STATUS_LEVELS.CRITICAL && moistEval.direction === "low") {
         waterHeadline.textContent = "Pertimbangkan siram 2 menit";
       } else if (moistEval.level === STATUS_LEVELS.WARNING && moistEval.direction === "low") {
-        waterHeadline.textContent = "Periksa kembali 30 menit lagi";
+        waterHeadline.textContent = `Periksa kembali pukul ${nextTime}`;
       } else if (moistEval.direction === "high") {
         waterHeadline.textContent = "Tunda penyiraman";
       } else {
-        waterHeadline.textContent = "Belum perlu menyiram";
+        waterHeadline.textContent = `Periksa kembali pukul ${nextTime}`;
       }
       waterReason.textContent = remoteAi?.watering_advice || fallback.wateringAdvice;
     }

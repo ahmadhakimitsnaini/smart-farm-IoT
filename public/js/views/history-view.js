@@ -15,15 +15,18 @@ import {
   fetchHistoryRange,
   getEstimatedServerNow,
   getState,
+  isDemoMode,
   subscribe,
 } from "../store.js";
 import {
-  ICONS,
+  FIGMA_ICONS,
   escapeHtml,
   exportToCsv,
+  formatDateHourMinuteWIB,
   formatDateTimeWIB,
   formatDuration,
   formatIsoDateWIB,
+  formatShortDateWIB,
   showToast,
 } from "../ui-components.js";
 
@@ -31,6 +34,7 @@ const PAGE_SIZE = 10;
 
 let rootEl = null;
 let unsubscribeStore = null;
+let navigateFn = null;
 let activeTab = "sensors"; // 'sensors' | 'watering' | 'nutrition'
 let searchQuery = "";
 let selectedDateIso = "";
@@ -55,9 +59,9 @@ function renderTemplate(container) {
         <button
           type="button"
           id="hist-export-btn"
-          class="sf-btn sf-btn-secondary self-start sm:self-auto"
+          class="sf-btn bg-white border border-sf-border text-forest hover:bg-off-white rounded-[12px] px-4 py-2.5 text-xs font-semibold self-start sm:self-auto"
         >
-          <span class="inline-flex">${ICONS.download}</span>
+          <span aria-hidden="true">&darr;</span>
           <span>Ekspor CSV</span>
         </button>
       </div>
@@ -65,21 +69,21 @@ function renderTemplate(container) {
       <!-- 3 Kartu KPI -->
       <section class="grid grid-cols-1 md:grid-cols-3 gap-4" aria-label="Ringkasan riwayat hari ini">
         <article class="sf-card p-5">
-          <p class="text-xs font-medium text-sf-secondary m-0">Pembacaan hari ini</p>
-          <p id="hist-kpi-readings" class="text-3xl font-bold text-dark-green sf-tabular mt-2 mb-1">0</p>
-          <p class="text-xs text-sf-muted m-0">4 sensor aktif (DHT22, Tanah, SEN0244)</p>
+          <p class="text-xs font-normal text-sf-secondary m-0">Pembacaan hari ini</p>
+          <p id="hist-kpi-readings" class="text-[28px] font-bold text-dark-green sf-tabular mt-2 mb-1 leading-tight">0</p>
+          <p class="text-[11px] text-sf-secondary m-0">4 sensor aktif</p>
         </article>
 
         <article class="sf-card p-5">
-          <p class="text-xs font-medium text-sf-secondary m-0">Penyiraman</p>
-          <p id="hist-kpi-watering" class="text-3xl font-bold text-dark-green sf-tabular mt-2 mb-1">0 kali</p>
-          <p id="hist-kpi-watering-sub" class="text-xs text-sf-muted m-0">Total durasi 0 menit</p>
+          <p class="text-xs font-normal text-sf-secondary m-0">Penyiraman</p>
+          <p id="hist-kpi-watering" class="text-[28px] font-bold text-dark-green sf-tabular mt-2 mb-1 leading-tight">0 kali</p>
+          <p id="hist-kpi-watering-sub" class="text-[11px] text-sf-secondary m-0">Total durasi 0 menit</p>
         </article>
 
         <article class="sf-card p-5">
-          <p class="text-xs font-medium text-sf-secondary m-0">Pemberian nutrisi</p>
-          <p class="text-3xl font-bold text-dark-green sf-tabular mt-2 mb-1">—</p>
-          <p class="text-xs text-sf-muted m-0">Perangkat belum tersedia</p>
+          <p class="text-xs font-normal text-sf-secondary m-0">Pemberian nutrisi</p>
+          <p class="text-[28px] font-bold text-dark-green sf-tabular mt-2 mb-1 leading-tight">&mdash;</p>
+          <p class="text-[11px] text-sf-secondary m-0">Perangkat belum tersedia</p>
         </article>
       </section>
 
@@ -94,7 +98,7 @@ function renderTemplate(container) {
           role="tab"
           data-hist-tab="sensors"
           aria-selected="true"
-          class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors"
+          class="px-5 py-2.5 rounded-[10px] text-xs font-semibold border-0 cursor-pointer transition-colors"
         >
           Pembacaan sensor
         </button>
@@ -103,7 +107,7 @@ function renderTemplate(container) {
           role="tab"
           data-hist-tab="watering"
           aria-selected="false"
-          class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors"
+          class="px-5 py-2.5 rounded-[10px] text-xs font-medium border-0 cursor-pointer transition-colors"
         >
           Penyiraman
         </button>
@@ -112,7 +116,7 @@ function renderTemplate(container) {
           role="tab"
           data-hist-tab="nutrition"
           aria-selected="false"
-          class="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors"
+          class="px-5 py-2.5 rounded-[10px] text-xs font-medium border-0 cursor-pointer transition-colors"
         >
           Nutrisi
         </button>
@@ -120,38 +124,39 @@ function renderTemplate(container) {
 
       <!-- Bar Pencarian & Filter Tanggal -->
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div class="relative w-full sm:max-w-sm">
-          <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center text-sf-muted pointer-events-none">
-            ${ICONS.search}
+        <div class="relative w-full sm:w-[280px]">
+          <span class="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none">
+            ${FIGMA_ICONS.search}
           </span>
           <input
             id="hist-search-input"
             type="search"
-            class="sf-input !pl-10 bg-white"
-            placeholder="Cari aktivitas, status, atau tanggal..."
+            class="sf-input !pl-10 bg-white text-xs"
+            placeholder="Cari aktivitas atau tanggal..."
           />
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
-          <div class="relative">
+          <div class="relative inline-flex items-center">
             <label for="hist-date-input" class="sr-only">Filter tanggal</label>
+            <div
+              class="inline-flex items-center gap-2.5 px-3.5 h-10 rounded-[12px] bg-white border border-sf-border text-xs font-medium text-dark-green pointer-events-none"
+            >
+              ${FIGMA_ICONS.calendar}
+              <span id="hist-date-display" class="sf-tabular whitespace-nowrap">Semua tanggal</span>
+              ${FIGMA_ICONS.chevron}
+            </div>
             <input
               id="hist-date-input"
               type="date"
-              class="sf-input !w-auto bg-white text-xs sm:text-sm py-2.5"
+              class="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+              aria-label="Pilih tanggal riwayat"
             />
           </div>
           <button
             type="button"
-            id="hist-date-today-btn"
-            class="sf-btn sf-btn-soft !py-2.5 !px-3.5 text-xs"
-          >
-            Hari ini
-          </button>
-          <button
-            type="button"
             id="hist-date-clear-btn"
-            class="hidden sf-btn sf-btn-ghost !py-2.5 !px-3 text-xs"
+            class="hidden sf-btn sf-btn-ghost !py-2 !px-3 text-xs"
           >
             Reset
           </button>
@@ -257,8 +262,7 @@ function updateKpiCards(state) {
   const wateringSubEl = rootEl.querySelector("#hist-kpi-watering-sub");
   if (wateringEl && wateringSubEl) {
     wateringEl.textContent = `${targetWaterings.length} kali`;
-    const scopeText = todayWaterings.length > 0 ? "hari ini" : "tercatat";
-    wateringSubEl.textContent = `Total durasi ${formatDuration(totalSec)} (${scopeText})`;
+    wateringSubEl.textContent = `Total durasi ${formatDuration(totalSec)}`;
   }
 }
 
@@ -267,8 +271,8 @@ function updateTabStyles() {
     const isSelected = btn.getAttribute("data-hist-tab") === activeTab;
     btn.setAttribute("aria-selected", String(isSelected));
     btn.className = isSelected
-      ? "px-5 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors bg-light-green text-dark-green"
-      : "px-5 py-2.5 rounded-xl text-xs sm:text-sm font-medium border-0 cursor-pointer transition-colors bg-transparent text-sf-secondary hover:text-dark-green hover:bg-off-white";
+      ? "px-5 py-2.5 rounded-[10px] text-xs font-semibold border-0 cursor-pointer transition-colors bg-light-green text-forest min-w-[140px]"
+      : "px-5 py-2.5 rounded-[10px] text-xs font-medium border-0 cursor-pointer transition-colors bg-transparent text-sf-secondary hover:text-dark-green hover:bg-off-white min-w-[140px]";
   });
 }
 
@@ -292,7 +296,8 @@ function renderPagination(totalItems, totalPages) {
 
   const startIdx = (currentPage - 1) * PAGE_SIZE + 1;
   const endIdx = Math.min(totalItems, currentPage * PAGE_SIZE);
-  summaryEl.textContent = `Menampilkan ${startIdx}–${endIdx} dari ${totalItems.toLocaleString("id-ID")} catatan`;
+  const itemUnit = activeTab === "watering" ? "aktivitas" : "catatan";
+  summaryEl.textContent = `Menampilkan ${startIdx}–${endIdx} dari ${totalItems.toLocaleString("id-ID")} ${itemUnit}`;
 
   const pages = [];
   if (totalPages <= 5) {
@@ -356,23 +361,31 @@ function renderTable(state) {
 
   updateTabStyles();
 
-  // Tab 3: Nutrisi (Placeholder Fase 1)
+  // Tab 3: Nutrisi (Empty State sesuai Figma 2:17888)
   if (activeTab === "nutrition") {
     wrap.innerHTML = `
-      <div class="p-10 text-center max-w-lg mx-auto">
-        <div class="w-12 h-12 rounded-2xl bg-light-green text-forest flex items-center justify-center mx-auto mb-4">
-          ${ICONS.flask}
+      <div class="min-h-[380px] flex flex-col items-center justify-center px-6 py-12">
+        <div class="w-full max-w-md text-left sm:text-center">
+          <h3 class="text-[22px] font-semibold text-dark-green m-0 tracking-tight">
+            Belum ada aktivitas nutrisi
+          </h3>
+          <p class="text-[13px] text-sf-secondary mt-3 mb-7 leading-relaxed">
+            Perangkat pemberian nutrisi belum terpasang.<br />
+            Aktivitas akan muncul setelah perangkat tersedia.
+          </p>
+          <button
+            type="button"
+            id="hist-view-device-btn"
+            class="sf-btn sf-btn-primary h-11 px-8 rounded-[10px] text-[13px]"
+          >
+            Lihat perangkat
+          </button>
         </div>
-        <h3 class="text-base font-semibold text-dark-green m-0">
-          Perangkat pemberian nutrisi belum terpasang
-        </h3>
-        <p class="text-sm text-sf-secondary mt-2 mb-0 leading-relaxed">
-          Riwayat injeksi/dosis nutrisi akan muncul di sini setelah pompa/katup nutrisi terhubung.
-          Sementara ini, riwayat kadar nutrisi air (<strong>TDS DFRobot SEN0244</strong>) tetap tercatat pada tab
-          <strong>Pembacaan sensor</strong>.
-        </p>
       </div>
     `;
+    wrap.querySelector("#hist-view-device-btn")?.addEventListener("click", () => {
+      if (typeof navigateFn === "function") navigateFn("controls");
+    });
     renderPagination(0, 1);
     return;
   }
@@ -446,7 +459,7 @@ function renderTable(state) {
     return;
   }
 
-  // Tab 2: Penyiraman (`activity_logs`)
+  // Tab 2: Penyiraman (`activity_logs` — 5 kolom bersih sesuai Figma 2:17759)
   const filteredLogs = getFilteredWateringRows(state);
   const totalPages = Math.max(1, Math.ceil(filteredLogs.length / PAGE_SIZE));
   if (currentPage > totalPages) currentPage = totalPages;
@@ -455,61 +468,57 @@ function renderTable(state) {
   wrap.innerHTML = `
     <table class="w-full text-left border-collapse">
       <thead>
-        <tr class="bg-off-white border-b border-sf-border text-[11px] font-semibold text-sf-muted uppercase tracking-wider">
-          <th class="px-6 py-3.5">Tanggal &amp; waktu</th>
-          <th class="px-4 py-3.5">Perintah</th>
-          <th class="px-4 py-3.5">Durasi</th>
-          <th class="px-4 py-3.5">Mode</th>
-          <th class="px-4 py-3.5">Pelaku</th>
-          <th class="px-6 py-3.5">Status</th>
+        <tr class="border-b border-sf-border text-xs font-normal text-sf-secondary">
+          <th class="px-6 py-4 font-normal">Tanggal &amp; waktu</th>
+          <th class="px-4 py-4 font-normal">Aktivitas</th>
+          <th class="px-4 py-4 font-normal">Durasi</th>
+          <th class="px-4 py-4 font-normal">Mode</th>
+          <th class="px-6 py-4 font-normal">Status</th>
         </tr>
       </thead>
-      <tbody class="divide-y divide-sf-border/60 text-sm">
+      <tbody class="divide-y divide-[#EBF1EC] text-[13px]">
         ${
           pageLogs.length === 0
-            ? `<tr><td colspan="6" class="px-6 py-10 text-center text-xs text-sf-muted">
+            ? `<tr><td colspan="5" class="px-6 py-10 text-center text-xs text-sf-muted">
                 Belum ada riwayat aktivitas penyiraman yang cocok dengan filter saat ini.
               </td></tr>`
             : pageLogs
                 .map((log) => {
-                  const cmdLabel = log.action === "ON" ? "Pompa ON (Penyiraman)" : "Pompa OFF";
+                  const cmdLabel = log.action === "ON" ? "Penyiraman" : "Pompa dimatikan";
                   const modeLabel =
                     log.trigger === "AUTO"
                       ? "Otomatis"
                       : log.trigger === "SAFETY_LOCK"
                         ? "Safety Lock"
                         : "Manual";
-                  const badgeClass =
+                  const statusClass =
                     log.trigger === "SAFETY_LOCK"
-                      ? "sf-badge-critical"
+                      ? "text-sf-error-text font-medium"
                       : log.confirmed !== false
-                        ? "sf-badge-normal"
-                        : "sf-badge-warning";
-                  const badgeText =
+                        ? "text-forest font-medium"
+                        : "text-sf-warning-text font-medium";
+                  const statusText =
                     log.trigger === "SAFETY_LOCK"
-                      ? "Dihentikan Paksa"
+                      ? "Dihentikan paksa"
                       : log.confirmed !== false
-                        ? "Terkonfirmasi"
-                        : "Pending";
+                        ? "Terkonfirmasi ESP32"
+                        : "Menunggu konfirmasi";
                   return `
                     <tr class="hover:bg-off-white/60 transition-colors">
-                      <td class="px-6 py-3.5 text-xs text-sf-secondary sf-tabular whitespace-nowrap">
-                        ${escapeHtml(formatDateTimeWIB(log.timestamp))}
+                      <td class="px-6 py-4 text-xs font-medium text-dark-green sf-tabular whitespace-nowrap">
+                        ${escapeHtml(formatDateHourMinuteWIB(log.timestamp))}
                       </td>
-                      <td class="px-4 py-3.5 font-medium text-dark-green whitespace-nowrap">
+                      <td class="px-4 py-4 text-xs font-medium text-dark-green whitespace-nowrap">
                         ${escapeHtml(cmdLabel)}
                       </td>
-                      <td class="px-4 py-3.5 text-xs text-sf-secondary sf-tabular whitespace-nowrap">
+                      <td class="px-4 py-4 text-xs font-medium text-dark-green sf-tabular whitespace-nowrap">
                         ${log.duration_seconds ? escapeHtml(formatDuration(log.duration_seconds)) : "—"}
                       </td>
-                      <td class="px-4 py-3.5 text-xs text-sf-secondary whitespace-nowrap">
+                      <td class="px-4 py-4 text-xs font-medium text-dark-green whitespace-nowrap">
                         ${escapeHtml(modeLabel)}
                       </td>
-                      <td class="px-4 py-3.5 text-xs text-sf-secondary whitespace-nowrap">
-                        ${escapeHtml(log.actor || "system")}
-                      </td>
-                      <td class="px-6 py-3.5 whitespace-nowrap">
-                        <span class="sf-badge ${badgeClass}">${badgeText}</span>
+                      <td class="px-6 py-4 text-xs whitespace-nowrap">
+                        <span class="${statusClass}">${statusText}</span>
                       </td>
                     </tr>
                   `;
@@ -623,8 +632,9 @@ async function loadInitialHistory() {
 /**
  * Mount Riwayat Data view ke App Shell.
  */
-export function mount(container) {
+export function mount(container, { navigateTo } = {}) {
   rootEl = container;
+  navigateFn = navigateTo || null;
   activeTab = "sensors";
   searchQuery = "";
   selectedDateIso = "";
@@ -654,21 +664,21 @@ export function mount(container) {
 
   // Bind Date Filter
   const dateInput = rootEl.querySelector("#hist-date-input");
+  const dateDisplay = rootEl.querySelector("#hist-date-display");
   const clearBtn = rootEl.querySelector("#hist-date-clear-btn");
   const syncDateUI = () => {
     if (dateInput) dateInput.value = selectedDateIso;
+    if (dateDisplay) {
+      dateDisplay.textContent = selectedDateIso
+        ? formatShortDateWIB(Date.parse(`${selectedDateIso}T12:00:00+07:00`))
+        : formatShortDateWIB(getEstimatedServerNow());
+    }
     clearBtn?.classList.toggle("hidden", !selectedDateIso);
   };
+  syncDateUI();
 
   dateInput?.addEventListener("change", () => {
     selectedDateIso = dateInput.value || "";
-    currentPage = 1;
-    syncDateUI();
-    renderTable(getState());
-  });
-
-  rootEl.querySelector("#hist-date-today-btn")?.addEventListener("click", () => {
-    selectedDateIso = formatIsoDateWIB(getEstimatedServerNow());
     currentPage = 1;
     syncDateUI();
     renderTable(getState());

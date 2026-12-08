@@ -42,14 +42,14 @@
             <a href="#dashboard" data-route="dashboard" class="flex items-center gap-3 no-underline">
               <span
                 id="shell-brand-icon"
-                class="w-10 h-10 rounded-xl bg-forest text-white flex items-center justify-center shrink-0"
+                class="w-9 h-9 rounded-[10px] bg-forest text-white flex items-center justify-center shrink-0"
                 aria-hidden="true"
               ></span>
               <div class="min-w-0">
-                <span class="block text-base font-bold text-dark-green leading-tight">
+                <span class="block text-[15px] font-semibold text-dark-green leading-tight">
                   Smart Farming
                 </span>
-                <span class="block text-[9px] font-semibold tracking-[0.12em] text-sf-secondary uppercase mt-0.5">
+                <span class="block text-[8px] font-semibold tracking-[0.12em] text-sf-secondary uppercase mt-0.5">
                   GROW WITH INTELLIGENCE
                 </span>
               </div>
@@ -143,7 +143,7 @@
       <div class="flex-1 flex flex-col min-w-0">
         <!-- Sticky Topbar -->
         <header
-          class="sticky top-0 z-30 h-[72px] bg-white border-b border-sf-border px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4"
+          class="sticky top-0 z-30 h-[80px] bg-white border-b border-sf-border px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4"
         >
           <div class="flex items-center gap-3 min-w-0">
             <button
@@ -167,10 +167,10 @@
             <button
               type="button"
               id="topbar-notif-btn"
-              class="relative w-10 h-10 rounded-full bg-off-white hover:bg-light-green text-dark-green flex items-center justify-center border border-sf-border cursor-pointer transition-colors"
+              class="relative w-10 h-10 rounded-full bg-off-white hover:bg-light-green text-dark-green flex items-center justify-center border border-transparent cursor-pointer transition-colors"
               aria-label="Buka halaman notifikasi"
             >
-              <span id="topbar-bell-icon" class="w-4 h-4 inline-flex"></span>
+              <span id="topbar-bell-icon" class="w-5 h-5 inline-flex items-center justify-center"></span>
               <span
                 id="topbar-notif-dot"
                 class="hidden absolute top-2 right-2 w-2 h-2 rounded-full bg-[#E59819] ring-2 ring-white"
@@ -183,32 +183,21 @@
               id="topbar-profile-btn"
               aria-haspopup="menu"
               aria-expanded="false"
-              class="flex items-center gap-2.5 pl-2 pr-3 py-1.5 rounded-xl hover:bg-off-white bg-transparent border border-transparent hover:border-sf-border cursor-pointer transition-colors text-left"
+              class="flex items-center gap-2.5 pl-2 pr-2 py-1.5 rounded-xl hover:bg-off-white bg-transparent border border-transparent hover:border-sf-border cursor-pointer transition-colors text-left"
             >
               <span
                 id="topbar-user-icon"
-                class="w-8 h-8 rounded-full bg-light-green text-forest flex items-center justify-center shrink-0"
+                class="w-8 h-8 rounded-full flex items-center justify-center shrink-0"
               ></span>
               <span class="hidden sm:block leading-tight">
                 <span id="topbar-user-name" class="block text-xs font-semibold text-dark-green">
                   Pengelola Kebun
                 </span>
-                <span id="topbar-user-role" class="block text-[11px] text-sf-muted">
+                <span id="topbar-user-role" class="block text-[10px] text-sf-secondary">
                   Pengelola kebun
                 </span>
               </span>
-              <svg
-                viewBox="0 0 20 20"
-                fill="currentColor"
-                class="w-4 h-4 text-sf-muted hidden sm:block"
-                aria-hidden="true"
-              >
-                <path
-                  fill-rule="evenodd"
-                  d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
-                  clip-rule="evenodd"
-                />
-              </svg>
+              <span id="topbar-chevron-icon" class="hidden sm:inline-flex items-center justify-center"></span>
             </button>
 
             <!-- Popover Menu Profil (sesuai UiUx/00.png) -->

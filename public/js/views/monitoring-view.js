@@ -19,16 +19,30 @@ import {
   subscribe,
 } from "../store.js";
 import {
-  ICONS,
+  FIGMA_ICONS,
   escapeHtml,
-  formatDateLongWIB,
-  formatDateTimeWIB,
+  formatDateRangeWIB,
   formatHourMinuteWIB,
   formatIsoDateWIB,
+  formatShortDayMonthWIB,
   formatShortTimeWIB,
   formatTimeWIB,
   showToast,
 } from "../ui-components.js";
+
+const SENSOR_FIGMA_ICON = {
+  temperature: FIGMA_ICONS.sensorThermo,
+  humidity: FIGMA_ICONS.sensorHumidity,
+  soil_moisture: FIGMA_ICONS.sensorSoil,
+  tds: FIGMA_ICONS.sensorFlask,
+};
+
+const CHART_UNIT_LABEL = {
+  temperature: "Suhu (°C)",
+  humidity: "Kelembapan (%)",
+  soil_moisture: "Kelembapan (%)",
+  tds: "TDS (ppm)",
+};
 
 const RANGE_OPTIONS = [
   { key: "1d", label: "Hari Ini" },
@@ -52,17 +66,13 @@ function computeRangeStartMs(rangeKey, nowMs) {
     }
     return nowMs - 24 * 60 * 60 * 1000;
   }
-  if (rangeKey === "7d") return nowMs - 7 * 24 * 60 * 60 * 1000;
-  return nowMs - 30 * 24 * 60 * 60 * 1000;
+  if (rangeKey === "7d") return nowMs - 6 * 24 * 60 * 60 * 1000;
+  return nowMs - 29 * 24 * 60 * 60 * 1000;
 }
 
 function formatAxisLabel(ts, rangeKey) {
   if (rangeKey === "1d") return formatHourMinuteWIB(ts);
-  const full = formatDateTimeWIB(ts); // "01 Des 2026 · 10.30.05"
-  const [datePart, timePart] = full.split(" · ");
-  const shortDate = (datePart || "").split(" ").slice(0, 2).join(" "); // "01 Des"
-  const shortTime = (timePart || "").slice(0, 5); // "10.30"
-  return `${shortDate} ${shortTime}`.trim();
+  return formatShortDayMonthWIB(ts);
 }
 
 function buildMetricCardHtml(key) {
@@ -70,29 +80,29 @@ function buildMetricCardHtml(key) {
   return `
     <article class="sf-card p-5 flex flex-col justify-between gap-4">
       <div class="flex items-start gap-3">
-        <div class="w-10 h-10 rounded-xl bg-light-green text-forest flex items-center justify-center shrink-0">
-          ${ICONS[meta.icon] || ICONS.pulse}
+        <div class="w-9 h-9 rounded-[11px] bg-light-green flex items-center justify-center shrink-0">
+          ${SENSOR_FIGMA_ICON[key] || FIGMA_ICONS.sensorThermo}
         </div>
         <div class="min-w-0">
-          <h3 class="text-sm font-medium text-dark-green m-0 truncate">${escapeHtml(meta.label)}</h3>
-          <p class="text-[11px] text-sf-muted m-0 mt-0.5">Real-time &middot; ${escapeHtml(meta.hardware)}</p>
+          <h3 class="text-xs font-medium text-sf-secondary m-0 truncate">${escapeHtml(meta.label)}</h3>
+          <p class="text-[10px] text-sf-muted m-0 mt-0.5">Real-time</p>
         </div>
       </div>
 
-      <div class="flex items-baseline justify-between gap-2 flex-wrap">
+      <div class="flex items-center justify-between gap-2 flex-wrap pt-1">
         <div class="flex items-baseline gap-1.5">
-          <span id="mon-val-${key}" class="text-3xl font-bold text-dark-green sf-tabular tracking-tight">—</span>
-          <span class="text-sm font-medium text-sf-secondary">${escapeHtml(meta.unit)}</span>
+          <span id="mon-val-${key}" class="text-[34px] leading-none font-bold text-dark-green sf-tabular tracking-tight">—</span>
+          <span class="text-xs font-medium text-sf-secondary">${escapeHtml(meta.unit)}</span>
         </div>
         <span id="mon-badge-${key}" class="sf-badge sf-badge-muted">Menunggu</span>
       </div>
 
-      <div class="flex items-center justify-between text-[11px] text-sf-muted pt-1 border-t border-sf-border/60">
-        <span id="mon-updated-${key}">Pembaruan —</span>
+      <div class="flex items-center justify-between text-[10px] text-sf-secondary pt-0.5">
+        <span id="mon-updated-${key}" class="sf-tabular">Pembaruan —</span>
         ${
           key === "tds"
-            ? `<span id="mon-tds-ec" class="sf-tabular font-medium text-sf-secondary">EC — mS/cm</span>`
-            : `<span id="mon-range-${key}" class="sf-tabular"></span>`
+            ? `<span id="mon-tds-ec" class="sf-tabular text-sf-muted">EC — mS/cm</span>`
+            : `<span id="mon-range-${key}" class="hidden"></span>`
         }
       </div>
     </article>
@@ -104,16 +114,13 @@ function buildChartCardHtml(key) {
   return `
     <article class="sf-card p-6 flex flex-col justify-between">
       <div class="mb-4">
-        <div class="flex items-center justify-between gap-2">
-          <h3 class="text-base font-semibold text-dark-green m-0">${escapeHtml(meta.label)}</h3>
-          <span class="text-[11px] font-medium text-sf-muted">${escapeHtml(meta.hardware)}</span>
-        </div>
-        <p id="mon-chart-sub-${key}" class="text-xs text-sf-secondary mt-1 mb-0">
-          ${escapeHtml(meta.label)} (${escapeHtml(meta.unit)}) &middot; Memuat data...
+        <h3 class="text-[15px] font-semibold text-dark-green m-0">${escapeHtml(meta.label)}</h3>
+        <p id="mon-chart-sub-${key}" class="text-[11px] text-sf-secondary mt-1 mb-0">
+          ${escapeHtml(CHART_UNIT_LABEL[key] || meta.label)} &bull; Memuat data...
         </p>
       </div>
 
-      <div class="relative h-[215px] w-full">
+      <div class="relative h-[200px] w-full">
         <canvas id="mon-canvas-${key}" aria-label="Grafik ${escapeHtml(meta.label)}"></canvas>
         <div
           id="mon-empty-${key}"
@@ -172,17 +179,17 @@ function renderTemplate(container) {
           ).join("")}
         </div>
 
-        <div class="flex items-center gap-3 text-xs text-sf-secondary">
+        <div class="flex items-center gap-2 text-[11px] text-sf-secondary">
           <button
             type="button"
             id="mon-refresh-btn"
-            class="inline-flex items-center gap-1.5 text-xs font-medium text-forest hover:text-dark-green bg-transparent border-0 p-0 cursor-pointer"
+            class="inline-flex items-center gap-1.5 text-[11px] font-normal text-sf-secondary hover:text-dark-green bg-transparent border-0 p-0 cursor-pointer"
+            title="Muat ulang data grafik"
           >
             <span id="mon-refresh-spinner" class="hidden sf-spinner" style="width:12px;height:12px"></span>
-            <span>Muat ulang grafik</span>
+            <span aria-hidden="true">&#8635;</span>
+            <span id="mon-last-sync-text" class="sf-tabular">Terakhir diperbarui — · interval 5 detik</span>
           </button>
-          <span aria-hidden="true">&middot;</span>
-          <span id="mon-last-sync-text">Menunggu sinkronisasi · interval 5 detik</span>
         </div>
       </section>
 
@@ -216,11 +223,11 @@ function initCharts() {
             label: meta.label,
             data: [],
             borderColor: meta.chartColor,
-            backgroundColor: `${meta.chartColor}14`,
-            borderWidth: 2.25,
-            fill: true,
-            tension: 0.28,
-            pointRadius: 1.8,
+            backgroundColor: "transparent",
+            borderWidth: 2,
+            fill: false,
+            tension: 0.18,
+            pointRadius: 0,
             pointHoverRadius: 5,
             pointBackgroundColor: meta.chartColor,
           },
@@ -326,26 +333,44 @@ function updateCardsUI(state) {
   }
 }
 
+function bucketDailyPointsWIB(points, key) {
+  const byDay = new Map();
+  for (const item of points) {
+    const dayKey = formatIsoDateWIB(item.timestamp);
+    if (!dayKey) continue;
+    const entry = byDay.get(dayKey) || { sum: 0, count: 0, timestamp: Number(item.timestamp) };
+    entry.sum += Number(item[key]);
+    entry.count += 1;
+    entry.timestamp = Math.max(entry.timestamp, Number(item.timestamp));
+    byDay.set(dayKey, entry);
+  }
+  return [...byDay.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, entry]) => ({
+      timestamp: entry.timestamp,
+      [key]: Number((entry.sum / entry.count).toFixed(2)),
+    }));
+}
+
 function updateAllCharts(records) {
   if (!rootEl) return;
   const nowMs = getEstimatedServerNow();
-  const rangeLabel =
-    activeRange === "1d"
-      ? formatDateLongWIB(nowMs)
-      : activeRange === "7d"
-        ? "7 hari terakhir"
-        : "30 hari terakhir";
+  const startMs = computeRangeStartMs(activeRange, nowMs);
+  const rangeLabel = formatDateRangeWIB(startMs, nowMs);
 
   for (const key of SENSOR_KEYS) {
     const meta = SENSOR_META[key];
+    const unitLabel = CHART_UNIT_LABEL[key] || `${meta.label} (${meta.unit})`;
     const subEl = rootEl.querySelector(`#mon-chart-sub-${key}`);
     const emptyEl = rootEl.querySelector(`#mon-empty-${key}`);
-    const validPoints = records.filter(
+    const rawValid = records.filter(
       (item) => item && Number.isFinite(Number(item[key])) && Number(item.timestamp) > 0
     );
+    const validPoints =
+      activeRange === "1d" ? rawValid : bucketDailyPointsWIB(rawValid, key);
 
     if (subEl) {
-      subEl.textContent = `${meta.label} (${meta.unit}) · ${rangeLabel} (${validPoints.length} titik)`;
+      subEl.textContent = `${unitLabel} • ${rangeLabel}`;
     }
     if (emptyEl) {
       emptyEl.classList.toggle("hidden", validPoints.length > 0);

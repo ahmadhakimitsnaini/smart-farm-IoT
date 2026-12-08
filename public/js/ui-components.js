@@ -136,6 +136,71 @@ export function formatDateTimeWIB(ts) {
 }
 
 /**
+ * Contoh: "01 Des 2026 · 08.00" (format tabel Riwayat Penyiraman sesuai Figma)
+ */
+export function formatDateHourMinuteWIB(ts) {
+  const p = getWibParts(ts);
+  if (!p) return "—";
+  return `${p.dayPad} ${MONTHS_SHORT_ID[p.month - 1]} ${p.year} · ${p.hour}.${p.minute}`;
+}
+
+/**
+ * Contoh: "01 Des 2026, 08.00" (format tabel Aktivitas Terakhir di Kontrol sesuai Figma)
+ */
+export function formatActivityTimeWIB(ts) {
+  const p = getWibParts(ts);
+  if (!p) return "—";
+  return `${p.dayPad} ${MONTHS_SHORT_ID[p.month - 1]} ${p.year}, ${p.hour}.${p.minute}`;
+}
+
+/**
+ * Contoh: "Hari ini · 09.15" atau "30 Nov · 14.15" (format kartu Notifikasi sesuai Figma)
+ */
+export function formatNotifTimeWIB(ts, nowMs = Date.now()) {
+  const p = getWibParts(ts);
+  const nowP = getWibParts(nowMs);
+  if (!p) return "—";
+  if (nowP && p.year === nowP.year && p.month === nowP.month && p.day === nowP.day) {
+    return `Hari ini · ${p.hour}.${p.minute}`;
+  }
+  return `${p.day} ${MONTHS_SHORT_ID[p.month - 1]} · ${p.hour}.${p.minute}`;
+}
+
+/**
+ * Contoh: "25 Nov" atau "1 Des" (label sumbu X grafik 7 Hari / 30 Hari sesuai Figma)
+ */
+export function formatShortDayMonthWIB(ts) {
+  const p = getWibParts(ts);
+  if (!p) return "";
+  return `${p.day} ${MONTHS_SHORT_ID[p.month - 1]}`;
+}
+
+/**
+ * Contoh: "25 Nov–1 Des 2026" atau "2 Nov–1 Des 2026" (subjudul grafik Monitoring 7/30 Hari)
+ */
+export function formatDateRangeWIB(startMs, endMs) {
+  const s = getWibParts(startMs);
+  const e = getWibParts(endMs);
+  if (!s || !e) return "—";
+  if (s.year === e.year && s.month === e.month && s.day === e.day) {
+    return `${e.day} ${MONTHS_SHORT_ID[e.month - 1]} ${e.year}`;
+  }
+  if (s.year === e.year) {
+    return `${s.day} ${MONTHS_SHORT_ID[s.month - 1]}–${e.day} ${MONTHS_SHORT_ID[e.month - 1]} ${e.year}`;
+  }
+  return `${s.day} ${MONTHS_SHORT_ID[s.month - 1]} ${s.year}–${e.day} ${MONTHS_SHORT_ID[e.month - 1]} ${e.year}`;
+}
+
+/**
+ * Contoh: "1 Des 2026" (label filter tanggal Riwayat Data)
+ */
+export function formatShortDateWIB(ts) {
+  const p = getWibParts(ts);
+  if (!p) return "Semua tanggal";
+  return `${p.day} ${MONTHS_SHORT_ID[p.month - 1]} ${p.year}`;
+}
+
+/**
  * Contoh: "2026-12-01" (untuk kecocokan <input type="date"> di zona WIB)
  */
 export function formatIsoDateWIB(ts) {
@@ -366,6 +431,33 @@ export const ICONS = {
   close: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="w-5 h-5"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`,
   send: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg>`,
   user: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="w-4 h-4"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`,
+};
+
+/**
+ * Aset SVG statis yang diunduh langsung dari Figma (public/assets/icons/*.svg)
+ * Mempertahankan dimensi & rasio asli setiap aset tanpa mengubah struktur SVG.
+ */
+export const FIGMA_ICONS = {
+  leaf: `<img src="./assets/icons/icon-leaf.svg" alt="" width="22" height="22" class="block shrink-0" aria-hidden="true" />`,
+  grid: `<img src="./assets/icons/icon-grid.svg" alt="" width="20" height="20" class="block shrink-0" aria-hidden="true" />`,
+  pulse: `<img src="./assets/icons/icon-pulse.svg" alt="" width="20" height="20" class="nav-icon-default shrink-0" aria-hidden="true" /><img src="./assets/icons/icon-pulse-active.svg" alt="" width="20" height="20" class="nav-icon-active shrink-0" aria-hidden="true" />`,
+  water: `<img src="./assets/icons/icon-water.svg" alt="" width="20" height="20" class="nav-icon-default shrink-0" aria-hidden="true" /><img src="./assets/icons/icon-water-active.svg" alt="" width="20" height="20" class="nav-icon-active shrink-0" aria-hidden="true" />`,
+  history: `<img src="./assets/icons/icon-history.svg" alt="" width="20" height="20" class="nav-icon-default shrink-0" aria-hidden="true" /><img src="./assets/icons/icon-history-active.svg" alt="" width="20" height="20" class="nav-icon-active shrink-0" aria-hidden="true" />`,
+  ai: `<img src="./assets/icons/icon-ai.svg" alt="" width="20" height="20" class="nav-icon-default shrink-0" aria-hidden="true" /><img src="./assets/icons/icon-ai-active.svg" alt="" width="20" height="20" class="nav-icon-active shrink-0" aria-hidden="true" />`,
+  bellNav: `<img src="./assets/icons/icon-bell.svg" alt="" width="20" height="20" class="nav-icon-default shrink-0" aria-hidden="true" /><img src="./assets/icons/icon-bell-active.svg" alt="" width="20" height="20" class="nav-icon-active shrink-0" aria-hidden="true" />`,
+  bell: `<img src="./assets/icons/icon-bell.svg" alt="" width="20" height="20" class="block shrink-0" aria-hidden="true" />`,
+  settings: `<img src="./assets/icons/icon-settings.svg" alt="" width="20" height="20" class="block shrink-0" aria-hidden="true" />`,
+  wifi: `<img src="./assets/icons/icon-wifi.svg" alt="" width="20" height="20" class="block shrink-0" aria-hidden="true" />`,
+  logout: `<img src="./assets/icons/icon-logout.svg" alt="" width="20" height="20" class="block shrink-0" aria-hidden="true" />`,
+  user: `<img src="./assets/icons/icon-user.svg" alt="" width="20" height="20" class="block shrink-0" aria-hidden="true" />`,
+  chevron: `<img src="./assets/icons/icon-chevron.svg" alt="" width="18" height="18" class="block shrink-0" aria-hidden="true" />`,
+  pumpDrop: `<img src="./assets/icons/icon-pump-drop.svg" alt="" width="64" height="64" class="block shrink-0" aria-hidden="true" />`,
+  calendar: `<img src="./assets/icons/icon-calendar.svg" alt="" width="20" height="20" class="block shrink-0" aria-hidden="true" />`,
+  search: `<img src="./assets/icons/icon-search.svg" alt="" width="20" height="20" class="block shrink-0" aria-hidden="true" />`,
+  sensorThermo: `<span class="relative block w-5 h-5" aria-hidden="true"><img src="./assets/icons/icon-thermo.svg" alt="" width="20" height="20" class="block max-w-none w-5 h-5" /></span>`,
+  sensorHumidity: `<span class="relative block w-5 h-5" aria-hidden="true"><span class="absolute inset-[-31.04%_-32.71%_-55.21%_-32.71%]"><img src="./assets/icons/icon-humidity.svg" alt="" class="block max-w-none w-full h-full" /></span></span>`,
+  sensorSoil: `<span class="relative block w-5 h-5" aria-hidden="true"><span class="absolute inset-[-31.04%_-41.04%_-42.71%_-41.04%]"><img src="./assets/icons/icon-soil.svg" alt="" class="block max-w-none w-full h-full" /></span></span>`,
+  sensorFlask: `<span class="relative block w-5 h-5" aria-hidden="true"><span class="absolute inset-[-31.04%_-37.92%_-51.04%_-37.92%]"><img src="./assets/icons/icon-flask.svg" alt="" class="block max-w-none w-full h-full" /></span></span>`,
 };
 
 /**

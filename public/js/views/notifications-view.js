@@ -8,11 +8,19 @@
  */
 
 import { db, ref, update } from "../firebase-config.js";
-import { getEstimatedServerNow, getState, subscribe } from "../store.js";
+import {
+  demoMarkAllNotificationsRead,
+  demoMarkNotificationRead,
+  getEstimatedServerNow,
+  getState,
+  isDemoMode,
+  subscribe,
+} from "../store.js";
 import {
   ICONS,
   escapeHtml,
-  formatSmartDateTimeWIB,
+  formatIsoDateWIB,
+  formatNotifTimeWIB,
   showToast,
 } from "../ui-components.js";
 
@@ -68,7 +76,7 @@ function renderTemplate(container) {
         <button
           type="button"
           id="notif-mark-all-btn"
-          class="sf-btn sf-btn-secondary self-start sm:self-auto"
+          class="sf-btn bg-white border border-sf-border text-forest hover:bg-off-white rounded-[12px] px-4 py-2.5 text-xs font-semibold self-start sm:self-auto"
           disabled
         >
           <span class="inline-flex text-forest">${ICONS.check}</span>
@@ -78,17 +86,17 @@ function renderTemplate(container) {
 
       <!-- Banner Ringkasan Unread -->
       <section class="sf-card-soft px-6 py-5">
-        <h2 id="notif-unread-title" class="text-lg font-bold text-dark-green m-0">
-          0 notifikasi belum dibaca
+        <h2 id="notif-unread-title" class="text-xl font-semibold text-dark-green m-0 tracking-tight">
+          Semua notifikasi sudah dibaca
         </h2>
-        <p class="text-xs sm:text-sm text-forest/90 mt-1 mb-0">
+        <p class="text-xs text-forest mt-1.5 mb-0">
           Peringatan membantu Anda memeriksa kondisi, bukan menjalankan tindakan otomatis.
         </p>
       </section>
 
       <!-- Tab Filter Kategori -->
       <div
-        class="sf-card p-1.5 flex flex-wrap items-center gap-1.5"
+        class="sf-card p-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5"
         role="tablist"
         aria-label="Filter kategori notifikasi"
       >
@@ -97,36 +105,36 @@ function renderTemplate(container) {
           role="tab"
           data-notif-filter="ALL"
           aria-selected="true"
-          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors"
+          class="px-4 py-2.5 rounded-[10px] text-xs font-semibold border-0 cursor-pointer transition-colors text-left sm:text-center"
         >
-          Semua <span id="notif-count-all" class="ml-1 sf-tabular opacity-75">0</span>
+          Semua <span id="notif-count-all" class="ml-1.5 sf-tabular">0</span>
         </button>
         <button
           type="button"
           role="tab"
           data-notif-filter="INFO"
           aria-selected="false"
-          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium border-0 cursor-pointer transition-colors"
+          class="px-4 py-2.5 rounded-[10px] text-xs font-medium border-0 cursor-pointer transition-colors text-left sm:text-center"
         >
-          Informasi <span id="notif-count-info" class="ml-1 sf-tabular opacity-75">0</span>
+          Informasi <span id="notif-count-info" class="ml-1.5 sf-tabular">0</span>
         </button>
         <button
           type="button"
           role="tab"
           data-notif-filter="WARNING"
           aria-selected="false"
-          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium border-0 cursor-pointer transition-colors"
+          class="px-4 py-2.5 rounded-[10px] text-xs font-medium border-0 cursor-pointer transition-colors text-left sm:text-center"
         >
-          Peringatan <span id="notif-count-warning" class="ml-1 sf-tabular opacity-75">0</span>
+          Peringatan <span id="notif-count-warning" class="ml-1.5 sf-tabular">0</span>
         </button>
         <button
           type="button"
           role="tab"
           data-notif-filter="ERROR"
           aria-selected="false"
-          class="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium border-0 cursor-pointer transition-colors"
+          class="px-4 py-2.5 rounded-[10px] text-xs font-medium border-0 cursor-pointer transition-colors text-left sm:text-center"
         >
-          Error <span id="notif-count-error" class="ml-1 sf-tabular opacity-75">0</span>
+          Error <span id="notif-count-error" class="ml-1.5 sf-tabular">0</span>
         </button>
       </div>
 
@@ -147,6 +155,10 @@ function renderTemplate(container) {
 
 async function markSingleAsRead(notifId) {
   if (!notifId) return;
+  if (isDemoMode()) {
+    demoMarkNotificationRead(notifId);
+    return;
+  }
   try {
     await update(ref(db, `notifications/${notifId}`), { read: true });
   } catch (err) {
@@ -159,6 +171,12 @@ async function markAllAsRead() {
   if (isMarkingAll) return;
   const unreadItems = (getState().notifications || []).filter((n) => n.read === false && n.id);
   if (unreadItems.length === 0) return;
+
+  if (isDemoMode()) {
+    demoMarkAllNotificationsRead();
+    showToast("Semua notifikasi ditandai sudah dibaca.", "success");
+    return;
+  }
 
   isMarkingAll = true;
   const btn = rootEl?.querySelector("#notif-mark-all-btn");
@@ -185,8 +203,8 @@ function updateFilterTabStyles() {
     const isSelected = btn.getAttribute("data-notif-filter") === activeFilter;
     btn.setAttribute("aria-selected", String(isSelected));
     btn.className = isSelected
-      ? "px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors bg-light-green text-dark-green"
-      : "px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium border-0 cursor-pointer transition-colors bg-transparent text-sf-secondary hover:text-dark-green hover:bg-off-white";
+      ? "px-4 py-2.5 rounded-[10px] text-xs font-semibold border-0 cursor-pointer transition-colors text-left sm:text-center bg-light-green text-forest"
+      : "px-4 py-2.5 rounded-[10px] text-xs font-medium border-0 cursor-pointer transition-colors text-left sm:text-center bg-transparent text-sf-secondary hover:text-dark-green hover:bg-off-white";
   });
 }
 
@@ -256,36 +274,38 @@ function updateNotificationsUI(state) {
     return;
   }
 
+  const todayIso = formatIsoDateWIB(nowMs);
   listEl.innerHTML = filtered
-    .map((item) => {
+    .map((item, idx) => {
       const type = normalizeNotifType(item.type);
       const vis = getNotifVisual(type);
       const isUnread = item.read === false;
+      const isRecentHighlight = isUnread || (idx < 2 && formatIsoDateWIB(item.timestamp) === todayIso);
       const title = item.title || `${vis.label}${item.parameter ? ` · ${item.parameter}` : ""}`;
-      const timeLabel = formatSmartDateTimeWIB(item.timestamp, nowMs);
+      const timeLabel = formatNotifTimeWIB(item.timestamp, nowMs);
 
       return `
         <article
-          class="rounded-2xl border p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
-            isUnread
-              ? "bg-light-green/55 border-forest/20"
+          class="rounded-[16px] border px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition-colors ${
+            isRecentHighlight
+              ? "bg-[#F2F8F3] border-[#DCE8DF]"
               : "bg-white border-sf-border"
           }"
         >
           <div class="flex items-start gap-3.5 min-w-0">
-            <div class="w-9 h-9 rounded-xl ${vis.iconBg} flex items-center justify-center shrink-0 mt-0.5">
+            <div class="w-9 h-9 rounded-[10px] ${vis.iconBg} flex items-center justify-center shrink-0 mt-0.5">
               ${vis.iconSvg}
             </div>
             <div class="min-w-0">
-              <h3 class="text-sm font-semibold text-dark-green m-0">${escapeHtml(title)}</h3>
-              <p class="text-xs sm:text-sm text-sf-secondary mt-1 mb-0 leading-relaxed">
+              <h3 class="text-[13px] font-semibold text-dark-green m-0">${escapeHtml(title)}</h3>
+              <p class="text-xs text-sf-secondary mt-1 mb-0 leading-relaxed">
                 ${escapeHtml(item.message || "")}
               </p>
             </div>
           </div>
 
-          <div class="flex sm:flex-col items-center sm:items-end justify-between gap-2 shrink-0 pl-12 sm:pl-0">
-            <span class="text-xs text-sf-muted sf-tabular whitespace-nowrap">
+          <div class="flex sm:flex-col items-center sm:items-end justify-between gap-1.5 shrink-0 pl-12 sm:pl-0">
+            <span class="text-[11px] text-sf-secondary sf-tabular whitespace-nowrap">
               ${escapeHtml(timeLabel)}
             </span>
             ${
@@ -293,12 +313,12 @@ function updateNotificationsUI(state) {
                 ? `<button
                     type="button"
                     data-mark-read="${escapeHtml(item.id)}"
-                    class="inline-flex items-center gap-1.5 text-xs font-semibold text-forest hover:text-dark-green bg-transparent border-0 p-0 cursor-pointer"
+                    class="inline-flex items-center gap-1.5 text-[11px] font-semibold text-forest hover:text-dark-green bg-transparent border-0 p-0 cursor-pointer"
                   >
                     <span class="sf-dot sf-dot-online"></span>
                     <span>Tandai dibaca</span>
                   </button>`
-                : `<span class="text-xs text-sf-muted">Sudah dibaca</span>`
+                : `<span class="text-[11px] font-medium ${isRecentHighlight ? "text-forest" : "text-sf-secondary"}">Sudah dibaca</span>`
             }
           </div>
         </article>

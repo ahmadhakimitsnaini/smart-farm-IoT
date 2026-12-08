@@ -1,0 +1,16 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="36.4167" height="34.75" viewBox="0 0 36.4167 34.75" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="Icon / Kelembapan tanah" filter="url(#filter0_d_0_175)">
+<path id="Vector" d="M10.7083 22.0417H25.7083M18.2083 20.375V12.875M18.2083 16.2083C12.375 16.2083 11.5417 12.0417 12.375 8.70833C16.5417 8.70833 19.0417 11.2083 18.2083 16.2083ZM18.2083 17.875C18.2083 12.875 20.7083 11.2083 24.875 11.2083C24.875 15.375 22.375 17.875 18.2083 17.875Z" stroke-width="1.41667" stroke-linecap="round" stroke-linejoin="round" stroke="#246B45"/>
+</g>
+<defs>
+<filter id="filter0_d_0_175" x="-1.79167" y="-1.79167" width="40" height="40" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+<feFlood flood-opacity="0" result="BackgroundImageFix"/>
+<feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 127 0" result="hardAlpha"/>
+<feOffset dy="2"/>
+<feGaussianBlur stdDeviation="5"/>
+<feColorMatrix type="matrix" values="0 0 0 0 0.09 0 0 0 0 0.22 0 0 0 0 0.13 0 0 0 0.025 0"/>
+<feBlend mode="normal" in2="BackgroundImageFix" result="effect1_dropShadow_0_175"/>
+<feBlend mode="normal" in="SourceGraphic" in2="effect1_dropShadow_0_175" result="shape"/>
+</filter>
+</defs>
+</svg>

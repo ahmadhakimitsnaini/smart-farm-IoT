@@ -21,14 +21,18 @@ import {
   tdsToEc,
 } from "../config-thresholds.js";
 import {
+  demoDispatchControl,
+  demoToggleOnline,
   getEstimatedServerNow,
   getState,
+  isDemoMode,
   subscribe,
 } from "../store.js";
 import {
+  FIGMA_ICONS,
   ICONS,
   escapeHtml,
-  formatDateTimeWIB,
+  formatActivityTimeWIB,
   formatDuration,
   showConfirmModal,
   showToast,
@@ -96,13 +100,18 @@ function renderTemplate(container) {
             Kendali penuh, dengan konfirmasi di setiap langkah.
           </p>
         </div>
-        <span id="ctrl-online-pill" class="sf-badge sf-badge-muted self-start sm:self-auto">
+        <button
+          type="button"
+          id="ctrl-online-pill"
+          class="sf-badge sf-badge-muted self-start sm:self-auto border-0 cursor-default"
+          title="Status koneksi perangkat ESP32"
+        >
           <span id="ctrl-online-dot" class="sf-dot sf-dot-offline"></span>
           <span id="ctrl-online-text">Memeriksa perangkat...</span>
-        </span>
+        </button>
       </div>
 
-      <!-- Alert Banner (Offline / Safety Lock) -->
+      <!-- Alert Banner (Safety Lock / Offline — tampil hanya saat Safety Lock agar state offline tetap bersih sesuai Figma) -->
       <div id="ctrl-alert-banner" class="hidden rounded-2xl px-5 py-3.5 border flex items-start gap-3" role="alert">
         <span class="mt-0.5 shrink-0">${ICONS.alert}</span>
         <div class="text-xs sm:text-sm leading-relaxed">
@@ -114,17 +123,17 @@ function renderTemplate(container) {
       <!-- Mode Sistem (Manual / Otomatis) -->
       <section class="sf-card px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 class="text-base font-semibold text-dark-green m-0">Mode sistem</h2>
-          <p id="ctrl-mode-desc" class="text-xs sm:text-sm text-sf-secondary mt-1 mb-0">
-            Otomatis mengikuti ambang batas kelembapan tanah yang Anda tetapkan.
+          <h2 class="text-[15px] font-semibold text-dark-green m-0">Mode sistem</h2>
+          <p id="ctrl-mode-desc" class="text-xs text-sf-secondary mt-1 mb-0">
+            Otomatis mengikuti jadwal yang Anda tetapkan.
           </p>
         </div>
-        <div class="inline-flex items-center p-1 rounded-xl bg-off-white border border-sf-border self-start sm:self-auto">
+        <div class="grid grid-cols-2 items-center p-1 rounded-[10px] bg-off-white w-full sm:w-[296px] shrink-0">
           <button
             type="button"
             id="ctrl-mode-manual-btn"
             data-mode="MANUAL"
-            class="px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors"
+            class="h-9 px-4 rounded-[8px] text-xs font-medium border-0 cursor-pointer transition-colors"
           >
             Manual
           </button>
@@ -132,7 +141,7 @@ function renderTemplate(container) {
             type="button"
             id="ctrl-mode-auto-btn"
             data-mode="AUTO"
-            class="px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors"
+            class="h-9 px-4 rounded-[8px] text-xs font-semibold border-0 cursor-pointer transition-colors"
           >
             Otomatis
           </button>
@@ -142,26 +151,24 @@ function renderTemplate(container) {
       <!-- Grid 2 Kartu Aktuator -->
       <section class="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <!-- Kartu 1: Pompa Air (Aktif) -->
-        <article class="sf-card p-6 flex flex-col justify-between gap-6">
+        <article class="sf-card p-6 flex flex-col justify-between gap-5 min-h-[348px]">
           <div class="flex items-center justify-between gap-3">
-            <h2 class="text-base font-semibold text-dark-green m-0">Pompa air</h2>
+            <h2 class="text-lg font-semibold text-dark-green m-0">Pompa air</h2>
             <span id="ctrl-pump-confirm-badge" class="sf-badge sf-badge-muted">Menunggu</span>
           </div>
 
-          <div class="flex items-center gap-4 py-2">
+          <div class="flex items-center gap-6 py-2">
             <div
               id="ctrl-pump-icon-wrap"
-              class="w-14 h-14 rounded-2xl bg-light-green text-forest flex items-center justify-center shrink-0"
+              class="w-16 h-16 flex items-center justify-center shrink-0"
             >
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" class="w-8 h-8">
-                <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
-              </svg>
+              ${FIGMA_ICONS.pumpDrop}
             </div>
             <div>
-              <div id="ctrl-pump-state-text" class="text-3xl font-bold text-dark-green tracking-tight sf-tabular">
+              <div id="ctrl-pump-state-text" class="text-[40px] leading-tight font-semibold text-dark-green tracking-tight sf-tabular">
                 OFF
               </div>
-              <p id="ctrl-pump-state-sub" class="text-xs sm:text-sm text-sf-secondary mt-0.5 mb-0">
+              <p id="ctrl-pump-state-sub" class="text-xs text-sf-secondary mt-1 mb-0">
                 Pompa sedang tidak beroperasi
               </p>
             </div>
@@ -169,16 +176,16 @@ function renderTemplate(container) {
 
           <div class="space-y-4">
             <div class="flex items-center justify-between gap-3">
-              <label for="ctrl-duration-select" class="text-xs sm:text-sm text-sf-secondary font-medium">
+              <label for="ctrl-duration-select" class="text-xs text-sf-secondary font-normal">
                 Durasi penyiraman manual
               </label>
               <select
                 id="ctrl-duration-select"
-                class="sf-select !w-auto text-xs sm:text-sm py-2 pl-3 pr-8 font-medium"
+                class="sf-select !w-auto !rounded-[13px] !border-transparent !bg-off-white text-[11px] py-1.5 pl-3 pr-7 font-medium text-dark-green"
               >
-                <option value="60">1 menit (60 dtk)</option>
-                <option value="120" selected>2 menit (120 dtk)</option>
-                <option value="180">3 menit (180 dtk · maks)</option>
+                <option value="60">1 menit</option>
+                <option value="120" selected>2 menit</option>
+                <option value="180">3 menit</option>
               </select>
             </div>
 
@@ -186,100 +193,96 @@ function renderTemplate(container) {
               <button
                 type="button"
                 id="ctrl-pump-action-btn"
-                class="sf-btn sf-btn-primary w-full py-3.5"
+                class="sf-btn sf-btn-primary w-full h-11 rounded-[10px] text-[13px]"
               >
                 Siram 2 menit
               </button>
               <button
                 type="button"
                 id="ctrl-pump-stop-btn"
-                class="hidden sf-btn sf-btn-danger w-full py-3.5"
+                class="hidden sf-btn sf-btn-primary w-full h-11 rounded-[10px] text-[13px]"
               >
-                Hentikan Pompa (Stop Darurat)
+                Hentikan pompa
               </button>
             </div>
 
-            <p id="ctrl-pump-footnote" class="text-[11px] text-sf-muted m-0">
-              Perintah sekali jalan. Mode otomatis tetap aktif. Batas keamanan maksimum 180 detik.
+            <p id="ctrl-pump-footnote" class="text-[11px] text-sf-secondary m-0">
+              Perintah sekali jalan. Mode otomatis tetap aktif.
             </p>
           </div>
         </article>
 
-        <!-- Kartu 2: Pemberian Nutrisi (Placeholder Fase 1) -->
-        <article class="sf-card p-6 flex flex-col justify-between gap-6">
+        <!-- Kartu 2: Pemberian Nutrisi (Placeholder Fase 1 sesuai Figma) -->
+        <article class="sf-card p-6 flex flex-col justify-between gap-5 min-h-[348px]">
           <div class="flex items-center justify-between gap-3">
-            <h2 class="text-base font-semibold text-dark-green m-0">Pemberian nutrisi</h2>
-            <span class="sf-badge sf-badge-muted">Belum tersedia</span>
+            <h2 class="text-lg font-semibold text-dark-green m-0">Pemberian nutrisi</h2>
+            <span class="sf-badge bg-off-white text-sf-secondary font-medium">Belum tersedia</span>
           </div>
 
-          <div class="space-y-3 py-1">
-            <h3 class="text-xl font-bold text-dark-green m-0">Perangkat belum terpasang</h3>
-            <p class="text-sm text-sf-secondary m-0 leading-relaxed">
-              Hubungkan pompa/katup nutrisi untuk mengaktifkan kontrol dosis otomatis yang aman.
+          <div class="space-y-2.5 py-2">
+            <h3 class="text-[22px] font-semibold text-dark-green m-0 tracking-tight">
+              Perangkat belum terpasang
+            </h3>
+            <p class="text-[13px] text-sf-secondary m-0 leading-relaxed max-w-md">
+              Hubungkan pompa nutrisi dan sensor pendukung untuk mengaktifkan kontrol dosis yang aman.
             </p>
-            <div class="mt-3 px-4 py-3 rounded-xl bg-off-white border border-sf-border flex items-center justify-between gap-3">
-              <div>
-                <p class="text-[11px] font-semibold uppercase tracking-wide text-sf-muted m-0">
-                  Monitoring TDS (DFRobot SEN0244)
-                </p>
-                <p id="ctrl-tds-summary" class="text-sm font-semibold text-dark-green mt-0.5 mb-0 sf-tabular">
-                  Menunggu pembacaan sensor...
-                </p>
-              </div>
-              <span id="ctrl-tds-badge" class="sf-badge sf-badge-muted">Aktif</span>
-            </div>
+            <p id="ctrl-tds-summary" class="hidden text-xs text-forest font-medium pt-1 m-0 sf-tabular"></p>
           </div>
 
-          <div class="space-y-3">
-            <button type="button" disabled class="sf-btn sf-btn-primary w-full py-3.5">
+          <div class="space-y-4">
+            <button
+              type="button"
+              disabled
+              class="sf-btn sf-btn-primary w-full h-11 rounded-[10px] text-[13px]"
+            >
               Nutrisi tidak tersedia
             </button>
-            <p class="text-[11px] text-sf-muted m-0">
-              Sensor TDS tetap memantau nutrisi air untuk rekomendasi manual pada AI Assistant.
+            <p class="text-[11px] text-sf-secondary m-0">
+              AI tidak menentukan dosis tanpa data pendukung.
             </p>
           </div>
         </article>
       </section>
 
       <!-- Panel Device Shadow 4 Langkah -->
-      <section class="sf-card-soft px-6 py-5 space-y-4">
+      <section class="sf-card-soft px-6 py-4 space-y-3">
         <div class="flex items-center justify-between gap-3 flex-wrap">
-          <h2 class="text-sm font-semibold text-dark-green m-0">Kontrol yang dapat Anda percaya</h2>
-          <span id="ctrl-shadow-pill" class="text-[11px] font-semibold text-forest">Siap</span>
+          <h2 class="text-base font-semibold text-forest m-0">Kontrol yang dapat Anda percaya</h2>
+          <span id="ctrl-shadow-pill" class="text-[11px] font-medium text-forest/80"></span>
         </div>
 
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <div id="ctrl-step-1" class="sf-step-item">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+          <div id="ctrl-step-1" class="sf-step-item text-[13px] font-medium text-forest">
             <span class="sf-step-num">1</span>
             <span>Konfirmasi Anda</span>
           </div>
-          <div id="ctrl-step-2" class="sf-step-item">
+          <div id="ctrl-step-2" class="sf-step-item text-[13px] font-medium text-forest">
             <span class="sf-step-num">2</span>
             <span>Perintah terkirim</span>
           </div>
-          <div id="ctrl-step-3" class="sf-step-item">
+          <div id="ctrl-step-3" class="sf-step-item text-[13px] font-medium text-forest">
             <span class="sf-step-num">3</span>
             <span>Balasan ESP32</span>
           </div>
-          <div id="ctrl-step-4" class="sf-step-item">
+          <div id="ctrl-step-4" class="sf-step-item text-[13px] font-medium text-forest">
             <span class="sf-step-num">4</span>
             <span>Status diperbarui</span>
           </div>
         </div>
 
-        <p id="ctrl-shadow-msg" class="text-xs text-forest/90 m-0">
-          Jika balasan belum diterima, status pompa tidak berubah. Timeout 15 detik akan ditampilkan sebagai gagal.
+        <p id="ctrl-shadow-msg" class="text-[11px] text-forest m-0">
+          Jika balasan belum diterima, status pompa tidak berubah. Timeout akan ditampilkan sebagai gagal.
         </p>
       </section>
 
       <!-- Tabel Aktivitas Terakhir -->
       <section class="sf-card p-6">
-        <div class="flex items-center justify-between gap-3 mb-4">
+        <div class="flex items-center justify-between gap-3 mb-3">
           <h2 class="text-base font-semibold text-dark-green m-0">Aktivitas terakhir</h2>
           <button
             type="button"
             id="ctrl-view-history-btn"
-            class="text-xs font-semibold text-forest hover:text-dark-green bg-transparent border-0 p-0 cursor-pointer"
+            class="text-xs font-medium text-forest hover:text-dark-green bg-transparent border-0 p-0 cursor-pointer"
           >
             Lihat semua riwayat &rarr;
           </button>
@@ -288,17 +291,21 @@ function renderTemplate(container) {
         <div class="overflow-x-auto">
           <table class="w-full text-left border-collapse">
             <thead>
-              <tr class="border-b border-sf-border text-[11px] font-semibold text-sf-muted uppercase tracking-wider">
-                <th class="py-2.5 pr-4">Waktu</th>
-                <th class="py-2.5 pr-4">Perintah</th>
-                <th class="py-2.5 pr-4">Mode</th>
-                <th class="py-2.5">Balasan perangkat</th>
+              <tr class="text-[11px] font-normal text-sf-secondary">
+                <th class="py-2 pr-4 font-normal">Waktu</th>
+                <th class="py-2 pr-4 font-normal">Perintah</th>
+                <th class="py-2 pr-4 font-normal">Mode</th>
+                <th class="py-2 font-normal">Balasan perangkat</th>
               </tr>
             </thead>
-            <tbody id="ctrl-activity-tbody" class="divide-y divide-sf-border/60 text-sm"></tbody>
+            <tbody id="ctrl-activity-tbody" class="divide-y divide-sf-border/60 text-xs"></tbody>
           </table>
         </div>
       </section>
+
+      <p id="ctrl-page-footer" class="text-[10px] text-sf-secondary m-0">
+        Kontrol perangkat menggunakan pola Device Shadow. Kontrol diblokir saat perangkat offline.
+      </p>
     </div>
   `;
 }
@@ -389,13 +396,13 @@ function updateActivityTable(logs) {
 
       return `
         <tr>
-          <td class="py-3 pr-4 text-xs text-sf-secondary sf-tabular whitespace-nowrap">
-            ${escapeHtml(formatDateTimeWIB(item.timestamp))}
+          <td class="py-3 pr-4 text-xs font-medium text-dark-green sf-tabular whitespace-nowrap">
+            ${escapeHtml(formatActivityTimeWIB(item.timestamp))}
           </td>
-          <td class="py-3 pr-4 text-xs sm:text-sm font-medium text-dark-green whitespace-nowrap">
+          <td class="py-3 pr-4 text-xs font-medium text-dark-green whitespace-nowrap">
             ${escapeHtml(actionText)}
           </td>
-          <td class="py-3 pr-4 text-xs text-sf-secondary whitespace-nowrap">
+          <td class="py-3 pr-4 text-xs font-medium text-dark-green whitespace-nowrap">
             ${escapeHtml(modeText)}
           </td>
           <td class="py-3 text-xs whitespace-nowrap">${statusText}</td>
@@ -415,17 +422,21 @@ function updateControlsUI(state) {
   const activeMode = actuator.active_mode || state.controls?.mode || "AUTO";
   const isPending = shadowState.phase === "pending";
 
-  // Header Online Badge
+  // Header Online Badge (pada Mode Demo dapat diklik untuk uji state ESP32 Offline)
   const onlinePill = rootEl.querySelector("#ctrl-online-pill");
   const onlineDot = rootEl.querySelector("#ctrl-online-dot");
   const onlineText = rootEl.querySelector("#ctrl-online-text");
   if (onlinePill && onlineDot && onlineText) {
-    onlinePill.className = `sf-badge ${isOnline ? "sf-badge-normal" : "sf-badge-critical"}`;
+    const demoCursor = isDemoMode() ? "cursor-pointer hover:opacity-90" : "cursor-default";
+    onlinePill.className = `sf-badge ${isOnline ? "sf-badge-normal" : "sf-badge-normal"} self-start sm:self-auto border-0 ${demoCursor}`;
     onlineDot.className = `sf-dot ${isOnline ? "sf-dot-online" : "sf-dot-offline"}`;
     onlineText.textContent = isOnline ? "ESP32 Online" : "ESP32 Offline";
+    if (isDemoMode()) {
+      onlinePill.title = "Klik untuk simulasi ESP32 Online / Offline";
+    }
   }
 
-  // Alert Banner (Safety Lock / Offline)
+  // Alert Banner (hanya untuk Safety Lock; state offline direfleksikan langsung pada kartu pompa sesuai Figma 2:17588)
   const alertBanner = rootEl.querySelector("#ctrl-alert-banner");
   const alertTitle = rootEl.querySelector("#ctrl-alert-title");
   const alertMsg = rootEl.querySelector("#ctrl-alert-message");
@@ -440,12 +451,6 @@ function updateControlsUI(state) {
         remainSec > 0
           ? `Pompa mencapai batas maksimum 180 detik dan dimatikan otomatis. Tombol penyiraman dibuka kembali dalam ${formatDuration(remainSec)}.`
           : "Pompa mencapai batas maksimum 180 detik. Menunggu masa cooldown 5 menit selesai sebelum perintah ON diizinkan kembali.";
-    } else if (!isOnline) {
-      alertBanner.className =
-        "rounded-2xl px-5 py-3.5 border flex items-start gap-3 bg-sf-warning border-[#F5DFB0] text-sf-warning-text";
-      alertTitle.textContent = "Perangkat ESP32-01 sedang OFFLINE";
-      alertMsg.textContent =
-        "Seluruh kontrol pompa dan perubahan mode dinonaktifkan untuk mencegah antrean perintah buta.";
     } else {
       alertBanner.classList.add("hidden");
     }
@@ -462,19 +467,19 @@ function updateControlsUI(state) {
 
     manualBtn.className =
       activeMode === "MANUAL"
-        ? "px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors bg-forest text-white disabled:opacity-60"
-        : "px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors bg-transparent text-sf-secondary hover:text-dark-green disabled:opacity-50";
+        ? "h-9 px-4 rounded-[8px] text-xs font-semibold border-0 cursor-pointer transition-colors bg-forest text-white disabled:opacity-75"
+        : "h-9 px-4 rounded-[8px] text-xs font-medium border-0 cursor-pointer transition-colors bg-transparent text-sf-secondary hover:text-dark-green disabled:opacity-50";
 
     autoBtn.className =
       activeMode === "AUTO"
-        ? "px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors bg-forest text-white disabled:opacity-60"
-        : "px-5 py-2.5 rounded-lg text-xs sm:text-sm font-semibold border-0 cursor-pointer transition-colors bg-transparent text-sf-secondary hover:text-dark-green disabled:opacity-50";
+        ? "h-9 px-4 rounded-[8px] text-xs font-semibold border-0 cursor-pointer transition-colors bg-forest text-white disabled:opacity-75"
+        : "h-9 px-4 rounded-[8px] text-xs font-medium border-0 cursor-pointer transition-colors bg-transparent text-sf-secondary hover:text-dark-green disabled:opacity-50";
   }
   if (modeDesc) {
     modeDesc.textContent =
       activeMode === "AUTO"
-        ? "Otomatis mengikuti ambang batas kelembapan tanah yang Anda tetapkan."
-        : "Mode Manual aktif — pompa hanya menyala saat Anda mengirim perintah penyiraman.";
+        ? "Otomatis mengikuti jadwal yang Anda tetapkan."
+        : "Manual: jalankan setiap penyiraman setelah konfirmasi.";
   }
 
   // Kartu Pompa Air
@@ -495,8 +500,8 @@ function updateControlsUI(state) {
       confirmBadge.className = "sf-badge sf-badge-critical";
       confirmBadge.textContent = "Safety Lock";
     } else if (!isOnline) {
-      confirmBadge.className = "sf-badge sf-badge-muted";
-      confirmBadge.textContent = "Offline";
+      confirmBadge.className = "sf-badge sf-badge-normal";
+      confirmBadge.textContent = "Status terakhir";
     } else {
       confirmBadge.className = "sf-badge sf-badge-normal";
       confirmBadge.textContent = "Terkonfirmasi";
@@ -504,11 +509,7 @@ function updateControlsUI(state) {
   }
 
   if (iconWrap) {
-    iconWrap.className = safetyLocked
-      ? "w-14 h-14 rounded-2xl bg-sf-error text-sf-error-text flex items-center justify-center shrink-0"
-      : pumpOn
-        ? "w-14 h-14 rounded-2xl bg-forest text-white flex items-center justify-center shrink-0"
-        : "w-14 h-14 rounded-2xl bg-light-green text-forest flex items-center justify-center shrink-0";
+    iconWrap.className = "w-16 h-16 flex items-center justify-center shrink-0";
   }
 
   if (stateText) stateText.textContent = pumpOn ? "ON" : "OFF";
@@ -517,10 +518,11 @@ function updateControlsUI(state) {
       stateSub.textContent = "Pompa terkunci sementara (Safety Lock)";
     } else if (pumpOn) {
       const rem = Number(actuator.remaining_seconds) || 0;
-      stateSub.textContent =
-        rem > 0
-          ? `Pompa sedang beroperasi · Sisa ${formatDuration(rem)}`
-          : "Pompa sedang beroperasi (dikonfirmasi ESP32)";
+      stateSub.textContent = isDemoMode()
+        ? "Menyiram · balasan ESP32 diterima (demo)"
+        : rem > 0
+          ? `Menyiram · balasan ESP32 diterima (sisa ${formatDuration(rem)})`
+          : "Menyiram · balasan ESP32 diterima";
     } else {
       stateSub.textContent = "Pompa sedang tidak beroperasi";
     }
@@ -532,18 +534,23 @@ function updateControlsUI(state) {
 
   if (actionBtn && stopBtn) {
     const minutesLabel = formatDuration(selectedDurationSec);
-    if (pumpOn) {
+    if (!isOnline) {
+      stopBtn.classList.add("hidden");
+      actionBtn.classList.remove("hidden");
+      actionBtn.disabled = true;
+      actionBtn.textContent = "Kontrol dinonaktifkan";
+    } else if (pumpOn) {
       actionBtn.classList.add("hidden");
       stopBtn.classList.remove("hidden");
-      stopBtn.disabled = !isOnline || isPending;
+      stopBtn.disabled = isPending;
       stopBtn.innerHTML =
         isPending && shadowState.type === "PUMP_OFF"
           ? `<span class="sf-spinner" aria-hidden="true"></span><span>Menunggu konfirmasi perangkat...</span>`
-          : "Hentikan Pompa (Stop Darurat)";
+          : "Hentikan pompa";
     } else {
       stopBtn.classList.add("hidden");
       actionBtn.classList.remove("hidden");
-      actionBtn.disabled = !isOnline || safetyLocked || isPending;
+      actionBtn.disabled = safetyLocked || isPending;
       actionBtn.innerHTML =
         isPending && shadowState.type === "PUMP_ON"
           ? `<span class="sf-spinner" aria-hidden="true"></span><span>Menunggu konfirmasi perangkat...</span>`
@@ -556,31 +563,33 @@ function updateControlsUI(state) {
       footnoteEl.textContent =
         "Safety Lock aktif — tombol siram dinonaktifkan sampai cooldown 300 detik selesai.";
     } else if (!isOnline) {
-      footnoteEl.textContent = "Kontrol diblokir saat perangkat offline.";
+      footnoteEl.textContent = `Offline: status terakhir ${pumpOn ? "ON" : "OFF"}, bukan status aktual.`;
     } else {
       footnoteEl.textContent =
         activeMode === "AUTO"
-          ? "Perintah sekali jalan. Mode otomatis tetap aktif. Batas keamanan maksimum 180 detik."
-          : "Perintah sekali jalan dengan batas keamanan maksimum 180 detik.";
+          ? "Perintah sekali jalan. Mode otomatis tetap aktif."
+          : "Perintah sekali jalan. Mode manual aktif setelah konfirmasi.";
     }
   }
 
-  // Ringkasan TDS pada Kartu Nutrisi
+  // Ringkasan TDS opsional (hanya tampil halus di live mode jika tersedia)
   const tdsSummary = rootEl.querySelector("#ctrl-tds-summary");
-  const tdsBadge = rootEl.querySelector("#ctrl-tds-badge");
-  if (tdsSummary && tdsBadge) {
-    if (state.sensors) {
+  if (tdsSummary) {
+    if (!isDemoMode() && state.sensors) {
       const tdsText = formatSensorValue("tds", state.sensors.tds);
       const ecVal = tdsToEc(Number(state.sensors.tds));
-      tdsSummary.textContent = `${tdsText} ppm${ecVal !== null ? ` · EC ${ecVal.toFixed(2)} mS/cm` : ""}`;
-      const evalTds = state.evaluation.results.tds;
-      tdsBadge.className = evalTds.badgeClass;
-      tdsBadge.textContent = evalTds.label;
+      tdsSummary.textContent = `Sensor TDS aktif: ${tdsText} ppm${ecVal !== null ? ` · EC ${ecVal.toFixed(2)} mS/cm` : ""}`;
+      tdsSummary.classList.remove("hidden");
     } else {
-      tdsSummary.textContent = "Menunggu pembacaan sensor...";
-      tdsBadge.className = "sf-badge sf-badge-muted";
-      tdsBadge.textContent = "Menunggu";
+      tdsSummary.classList.add("hidden");
     }
+  }
+
+  const footerEl = rootEl.querySelector("#ctrl-page-footer");
+  if (footerEl) {
+    footerEl.textContent = isDemoMode()
+      ? "SIMULASI UI • Tidak mengirim perintah ke perangkat nyata. Klik status ESP32 di kanan atas untuk simulasi Offline."
+      : "Kontrol perangkat menggunakan pola Device Shadow. Kontrol diblokir saat perangkat offline.";
   }
 
   updateStepBarUI();
@@ -637,6 +646,7 @@ async function checkPendingConfirmation(state) {
 }
 
 async function recordManualActivityLog(state, action, durationSeconds) {
+  if (isDemoMode()) return;
   try {
     await push(ref(db, "activity_logs"), {
       actuator: "irrigation_pump",
@@ -684,6 +694,11 @@ async function dispatchControlCommand({ type, payload, expectedPump = null, expe
   };
 
   updateControlsUI(state);
+
+  if (isDemoMode()) {
+    demoDispatchControl(payload, commandId);
+    return;
+  }
 
   try {
     await update(ref(db, "controls"), {
@@ -789,6 +804,11 @@ export function mount(container, { navigateTo }) {
     });
   }
 
+  rootEl.querySelector("#ctrl-online-pill")?.addEventListener("click", () => {
+    if (isDemoMode()) {
+      demoToggleOnline();
+    }
+  });
   rootEl.querySelector("#ctrl-pump-action-btn")?.addEventListener("click", handleWateringClick);
   rootEl.querySelector("#ctrl-pump-stop-btn")?.addEventListener("click", handleEmergencyStop);
   rootEl.querySelector("#ctrl-mode-manual-btn")?.addEventListener("click", () => handleModeSwitch("MANUAL"));

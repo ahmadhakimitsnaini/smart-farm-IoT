@@ -7,7 +7,7 @@
 import { WORKSPACE_NAME } from "./firebase-config.js";
 import { logoutUser } from "./auth.js";
 import { destroyStore, getState, subscribe } from "./store.js";
-import { ICONS, escapeHtml } from "./ui-components.js";
+import { FIGMA_ICONS, ICONS, escapeHtml } from "./ui-components.js";
 
 export const ROUTES = {
   dashboard: {
@@ -157,9 +157,9 @@ function renderShellState(state) {
   if (devMetaEl) {
     devMetaEl.textContent = state.isOnline
       ? "Online · sinkron 5 dtk"
-      : "Offline · > 30 dtk tanpa sinyal";
+      : "Offline · data tidak terbaru";
     devMetaEl.className = `text-xs font-medium ${
-      state.isOnline ? "text-forest" : "text-sf-error-text"
+      state.isOnline ? "text-forest" : "text-forest"
     }`;
   }
 }
@@ -231,20 +231,21 @@ async function renderRoute(routeKey) {
 }
 
 function bindShellControls() {
-  // Pasang ikon SVG statis pada sidebar & topbar
+  // Pasang ikon SVG statis dari Figma pada sidebar & topbar
   const iconTargets = {
-    "shell-brand-icon": ICONS.leaf,
-    "nav-icon-dashboard": ICONS.grid,
-    "nav-icon-monitoring": ICONS.pulse,
-    "nav-icon-controls": ICONS.water,
-    "nav-icon-history": ICONS.history,
-    "nav-icon-ai": ICONS.ai,
-    "nav-icon-notifications": ICONS.bell,
-    "nav-icon-settings": ICONS.settings,
-    "sidebar-wifi-icon": ICONS.wifi,
-    "sidebar-logout-icon": ICONS.logout,
-    "topbar-bell-icon": ICONS.bell,
-    "topbar-user-icon": ICONS.user,
+    "shell-brand-icon": FIGMA_ICONS.leaf,
+    "nav-icon-dashboard": FIGMA_ICONS.grid,
+    "nav-icon-monitoring": FIGMA_ICONS.pulse,
+    "nav-icon-controls": FIGMA_ICONS.water,
+    "nav-icon-history": FIGMA_ICONS.history,
+    "nav-icon-ai": FIGMA_ICONS.ai,
+    "nav-icon-notifications": FIGMA_ICONS.bellNav,
+    "nav-icon-settings": FIGMA_ICONS.settings,
+    "sidebar-wifi-icon": FIGMA_ICONS.wifi,
+    "sidebar-logout-icon": FIGMA_ICONS.logout,
+    "topbar-bell-icon": FIGMA_ICONS.bell,
+    "topbar-user-icon": FIGMA_ICONS.user,
+    "topbar-chevron-icon": FIGMA_ICONS.chevron,
     "mobile-menu-icon": ICONS.menu,
     "drawer-close-icon": ICONS.close,
   };
