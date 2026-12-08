@@ -28,11 +28,18 @@ import {
   SENSOR_META,
   validateThresholdSettings,
 } from "../config-thresholds.js";
-import { destroyStore, getState, subscribe } from "../store.js";
+import {
+  demoSaveSettings,
+  destroyStore,
+  getState,
+  isDemoMode,
+  subscribe,
+} from "../store.js";
 import {
   ICONS,
   escapeHtml,
   formatDateTimeWIB,
+  showSettingsSavedModal,
   showToast,
 } from "../ui-components.js";
 
@@ -408,6 +415,16 @@ async function handleSaveSettings() {
   }
 
   try {
+    if (isDemoMode()) {
+      demoSaveSettings({
+        name: nameVal,
+        notificationPrefs,
+        thresholds: thresholdCheck.sanitized,
+      });
+      await showSettingsSavedModal({ isDemo: true });
+      return;
+    }
+
     // 1. Update displayName di Firebase Auth jika berubah
     if (auth.currentUser && auth.currentUser.displayName !== nameVal) {
       await updateProfile(auth.currentUser, { displayName: nameVal });
@@ -428,7 +445,7 @@ async function handleSaveSettings() {
       updated_at: serverTimestamp(),
     });
 
-    showToast("Pengaturan berhasil disimpan dan disinkronkan ke Firebase RTDB.", "success");
+    await showSettingsSavedModal({ isDemo: false });
   } catch (err) {
     console.error("[Settings] Gagal menyimpan pengaturan:", err);
     showErrorBox([`Gagal menyimpan perubahan: ${err?.message || "kesalahan jaringan"}.`]);
