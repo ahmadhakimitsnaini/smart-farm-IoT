@@ -8,6 +8,8 @@
  *   Service Account Key di file ini atau kode frontend mana pun.
  */
 
+// https://smart-farm-iot-27561-default-rtdb.asia-southeast1.firebasedatabase.app/
+
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import {
   getAuth,
@@ -47,13 +49,15 @@ export const WORKSPACE_NAME = "Kebun Cabai 01";
  * Ganti seluruh string "YOUR_..." sebelum menjalankan aplikasi secara live.
  */
 export const firebaseConfig = {
-  apiKey: "YOUR_FIREBASE_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  databaseURL: "https://YOUR_PROJECT_ID-default-rtdb.asia-southeast1.firebasedatabase.app",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.appspot.com",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID",
+  apiKey: "AIzaSyCA5BPP35Y7eUXyTJA4XBI6CeizlaZjKVQ",
+  authDomain: "smart-farm-iot-27561.firebaseapp.com",
+  databaseURL:
+    "https://smart-farm-iot-27561-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "smart-farm-iot-27561",
+  storageBucket: "smart-farm-iot-27561.firebasestorage.app",
+  messagingSenderId: "575071176465",
+  appId: "1:575071176465:web:31aaffd5b09ef798c36eb0",
+  measurementId: "G-N4JMGE24NR",
 };
 
 /**
@@ -61,10 +65,18 @@ export const firebaseConfig = {
  * @returns {boolean}
  */
 export function isFirebaseConfigured() {
-  const required = ["apiKey", "authDomain", "databaseURL", "projectId", "appId"];
+  const required = [
+    "apiKey",
+    "authDomain",
+    "databaseURL",
+    "projectId",
+    "appId",
+  ];
   return required.every((key) => {
     const val = firebaseConfig[key];
-    return typeof val === "string" && val.trim().length > 0 && !val.includes("YOUR_");
+    return (
+      typeof val === "string" && val.trim().length > 0 && !val.includes("YOUR_")
+    );
   });
 }
 
