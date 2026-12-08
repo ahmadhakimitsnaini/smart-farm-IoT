@@ -30,6 +30,13 @@ import {
 const listeners = new Set();
 const activeUnsubscribers = [];
 let heartbeatTimer = null;
+let demoModeActive = false;
+let demoFullHistory = [];
+let demoPumpTimer = null;
+
+export function isDemoMode() {
+  return demoModeActive;
+}
 
 const state = {
   ready: false,
@@ -128,6 +135,11 @@ function attachListener(dbQueryOrRef, onSnapshot) {
  * @param {import("firebase/auth").User} user
  */
 export function initStore(user) {
+  if (user?.isDemo) {
+    initDemoStore(user);
+    return;
+  }
+  demoModeActive = false;
   destroyStore();
 
   state.user = user;
@@ -247,6 +259,321 @@ export function destroyStore() {
     clearInterval(heartbeatTimer);
     heartbeatTimer = null;
   }
+  if (demoPumpTimer) {
+    clearTimeout(demoPumpTimer);
+    demoPumpTimer = null;
+  }
+}
+
+/**
+ * Inisialisasi store interaktif Mode Simulasi UI (hanya aktif saat Firebase belum dikonfigurasi
+ * & dibuka lewat `?demo=1`), menyediakan data 30 hari, log penyiraman, 6 notifikasi, dan
+ * simulasi Device Shadow untuk menguji seluruh 11 state desain Figma di browser lokal.
+ */
+export function initDemoStore(user) {
+  destroyStore();
+  demoModeActive = true;
+
+  const now = Date.now();
+  const hourMs = 3600 * 1000;
+  const dayMs = 24 * hourMs;
+
+  state.user = user || {
+    uid: "demo_budi",
+    displayName: "Budi Santoso",
+    email: "budi@kebuncabai.id",
+    isDemo: true,
+  };
+  state.userProfile = {
+    name: "Budi Santoso",
+    email: "budi@kebuncabai.id",
+    role: "Pengelola kebun",
+    notification_prefs: {
+      sensor_alert: true,
+      device_offline: true,
+      irrigation_activity: true,
+    },
+  };
+  state.ready = true;
+  state.serverTimeOffset = 0;
+  state.device = {
+    name: "Kebun Cabai 01",
+    firmware: "1.2.0",
+    last_seen: now,
+  };
+  state.isOnline = true;
+  state.lastSeenMs = now;
+  state.thresholds = { ...DEFAULT_THRESHOLDS };
+
+  // Data sensor aktual (suhu 29°C, udara 75%, tanah 42% [Pantau/batas bawah], TDS 680 ppm)
+  state.sensors = {
+    device_id: DEFAULT_DEVICE_ID,
+    temperature: 29,
+    humidity: 75,
+    soil_moisture: 42,
+    tds: 680,
+    ec: tdsToEc(680),
+    timestamp: now,
+  };
+  recomputeEvaluation();
+
+  state.controls = {
+    mode: "AUTO",
+    irrigation_pump: false,
+    duration_seconds: 120,
+    command_id: "demo_init",
+    updated_at: now - 2 * hourMs,
+  };
+  state.actuatorStatus = {
+    irrigation_pump: false,
+    active_mode: "AUTO",
+    remaining_seconds: 0,
+    safety_lock: false,
+    cooldown_until: 0,
+    last_command_id: "demo_init",
+    last_updated: now - 2 * hourMs,
+  };
+
+  // Bangun 30 hari riwayat sensor + titik detail hari ini (tren tanah turun 48% -> 42%)
+  const hist = [];
+  for (let d = 29; d >= 1; d--) {
+    const baseTs = now - d * dayMs;
+    const temp = Number((26 + Math.sin(d * 0.45) * 2.2 + (d % 3) * 0.4).toFixed(1));
+    const hum = Math.round(78 + Math.cos(d * 0.35) * 5 - (29 - d) * 0.12);
+    const soil = Math.round(48 - ((29 - d) % 7) * 0.9);
+    const tds = Math.round(640 + Math.sin(d * 0.5) * 45);
+    hist.push({
+      id: `demo_d_${d}`,
+      temperature: temp,
+      humidity: Math.min(95, Math.max(55, hum)),
+      soil_moisture: Math.min(72, Math.max(38, soil)),
+      tds,
+      ec: tdsToEc(tds),
+      status_valid: true,
+      timestamp: baseTs,
+    });
+  }
+  const todayOffsets = [
+    { hrsAgo: 6, temp: 26, hum: 83, soil: 48, tds: 650 },
+    { hrsAgo: 5, temp: 27, hum: 80, soil: 47, tds: 660 },
+    { hrsAgo: 4, temp: 27.5, hum: 81, soil: 46, tds: 665 },
+    { hrsAgo: 3, temp: 28.4, hum: 79, soil: 45, tds: 670 },
+    { hrsAgo: 2, temp: 29.2, hum: 77, soil: 44, tds: 675 },
+    { hrsAgo: 1, temp: 29, hum: 76, soil: 43, tds: 678 },
+    { hrsAgo: 0.05, temp: 29, hum: 75, soil: 42, tds: 680 },
+  ];
+  todayOffsets.forEach((pt, idx) => {
+    hist.push({
+      id: `demo_t_${idx}`,
+      temperature: pt.temp,
+      humidity: pt.hum,
+      soil_moisture: pt.soil,
+      tds: pt.tds,
+      ec: tdsToEc(pt.tds),
+      status_valid: true,
+      timestamp: Math.round(now - pt.hrsAgo * hourMs),
+    });
+  });
+  demoFullHistory = hist.sort((a, b) => a.timestamp - b.timestamp);
+  state.history = demoFullHistory.slice(-50);
+
+  // 5+ riwayat penyiraman (sesuai Figma 2:17759)
+  state.activityLogs = [
+    {
+      id: "demo_act_1",
+      actuator: "irrigation_pump",
+      action: "ON",
+      duration_seconds: 120,
+      trigger: "AUTO",
+      actor: "esp32_01",
+      confirmed: true,
+      timestamp: now - 2 * hourMs,
+    },
+    {
+      id: "demo_act_2",
+      actuator: "irrigation_pump",
+      action: "ON",
+      duration_seconds: 120,
+      trigger: "AUTO",
+      actor: "esp32_01",
+      confirmed: true,
+      timestamp: now - 4 * hourMs,
+    },
+    {
+      id: "demo_act_3",
+      actuator: "irrigation_pump",
+      action: "ON",
+      duration_seconds: 120,
+      trigger: "AUTO",
+      actor: "esp32_01",
+      confirmed: true,
+      timestamp: now - 6 * hourMs,
+    },
+    {
+      id: "demo_act_4",
+      actuator: "irrigation_pump",
+      action: "ON",
+      duration_seconds: 120,
+      trigger: "AUTO",
+      actor: "esp32_01",
+      confirmed: true,
+      timestamp: now - dayMs - 2 * hourMs,
+    },
+    {
+      id: "demo_act_5",
+      actuator: "irrigation_pump",
+      action: "ON",
+      duration_seconds: 120,
+      trigger: "AUTO",
+      actor: "esp32_01",
+      confirmed: true,
+      timestamp: now - dayMs - 4 * hourMs,
+    },
+  ];
+
+  // 6 notifikasi (sesuai Figma 2:17698 — 2 unread awal agar tombol "Tandai semua dibaca" bisa diuji)
+  state.notifications = [
+    {
+      id: "demo_n_1",
+      type: "WARNING",
+      title: "Suhu udara sempat tinggi",
+      message: "Suhu mencapai 34°C pada 09.15. Kini 29°C; lanjutkan pemantauan.",
+      read: false,
+      timestamp: now - 45 * 60 * 1000,
+    },
+    {
+      id: "demo_n_2",
+      type: "INFO",
+      title: "Penyiraman otomatis selesai",
+      message: "Pompa beroperasi selama 2 menit. Balasan ESP32 diterima.",
+      read: false,
+      timestamp: now - 2 * hourMs,
+    },
+    {
+      id: "demo_n_3",
+      type: "ERROR",
+      title: "Perangkat sempat offline · sudah pulih",
+      message: "ESP32-01 terputus pukul 07.40 dan kembali online pukul 07.43.",
+      read: true,
+      timestamp: now - 2.5 * hourMs,
+    },
+    {
+      id: "demo_n_4",
+      type: "WARNING",
+      title: "Kelembapan tanah rendah",
+      message: "Pembacaan 31% kemarin. Periksa kebun sebelum menyiram.",
+      read: true,
+      timestamp: now - dayMs,
+    },
+    {
+      id: "demo_n_5",
+      type: "WARNING",
+      title: "Pengingat pemeriksaan sensor",
+      message: "Periksa kebersihan dan posisi probe tanah secara berkala.",
+      read: true,
+      timestamp: now - dayMs - 5 * hourMs,
+    },
+    {
+      id: "demo_n_6",
+      type: "INFO",
+      title: "Perangkat berhasil terhubung",
+      message: "ESP32-01 terdaftar pada Kebun Cabai 01.",
+      read: true,
+      timestamp: now - 2 * dayMs,
+    },
+  ];
+  state.unreadCount = state.notifications.filter((n) => n.read === false).length;
+  state.aiInsights = null;
+
+  notify("auth");
+  notify("userProfile");
+  notify("device");
+  notify("sensors");
+  notify("controls");
+  notify("actuatorStatus");
+  notify("history");
+  notify("activityLogs");
+  notify("notifications");
+}
+
+export function demoToggleOnline() {
+  if (!demoModeActive) return;
+  state.isOnline = !state.isOnline;
+  const now = Date.now();
+  if (state.device) {
+    state.device = {
+      ...state.device,
+      last_seen: state.isOnline ? now : now - 5 * 60 * 1000,
+    };
+  }
+  state.lastSeenMs = state.device?.last_seen || null;
+  notify("connectivity");
+  notify("device");
+}
+
+export function demoDispatchControl(payload, commandId) {
+  if (!demoModeActive || !state.isOnline) return;
+  const now = Date.now();
+  state.controls = {
+    ...(state.controls || {}),
+    ...payload,
+    command_id: commandId,
+    updated_at: now,
+  };
+  notify("controls");
+
+  setTimeout(() => {
+    if (!demoModeActive || !state.isOnline) return;
+    const prev = state.actuatorStatus || {};
+    const nextPump =
+      typeof payload.irrigation_pump === "boolean" ? payload.irrigation_pump : prev.irrigation_pump;
+    const nextMode = payload.mode || prev.active_mode || "AUTO";
+    const nextDur = Number(payload.duration_seconds) || 0;
+
+    state.actuatorStatus = {
+      ...prev,
+      irrigation_pump: Boolean(nextPump),
+      active_mode: nextMode,
+      remaining_seconds: nextPump ? nextDur : 0,
+      last_command_id: commandId,
+      last_updated: Date.now(),
+    };
+
+    if (typeof payload.irrigation_pump === "boolean") {
+      state.activityLogs = [
+        {
+          id: `demo_act_${Date.now()}`,
+          actuator: "irrigation_pump",
+          action: nextPump ? "ON" : "OFF",
+          duration_seconds: nextPump ? nextDur : 0,
+          trigger: "MANUAL",
+          actor: state.userProfile?.email || "budi@kebuncabai.id",
+          confirmed: true,
+          timestamp: Date.now(),
+        },
+        ...state.activityLogs,
+      ];
+      notify("activityLogs");
+    }
+
+    notify("actuatorStatus");
+  }, 450);
+}
+
+export function demoMarkNotificationRead(notifId) {
+  if (!demoModeActive) return;
+  state.notifications = state.notifications.map((n) =>
+    n.id === notifId ? { ...n, read: true } : n
+  );
+  state.unreadCount = state.notifications.filter((n) => n.read === false).length;
+  notify("notifications");
+}
+
+export function demoMarkAllNotificationsRead() {
+  if (!demoModeActive) return;
+  state.notifications = state.notifications.map((n) => ({ ...n, read: true }));
+  state.unreadCount = 0;
+  notify("notifications");
 }
 
 /**
@@ -256,6 +583,10 @@ export function destroyStore() {
  * @param {number} [limit=500]
  */
 export async function fetchHistoryRange(startMs, limit = 500) {
+  if (demoModeActive) {
+    const minTs = Number(startMs) || 0;
+    return demoFullHistory.filter((item) => item.timestamp >= minTs).slice(-limit);
+  }
   const q = query(
     ref(db, "history"),
     orderByChild("timestamp"),

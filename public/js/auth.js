@@ -208,7 +208,14 @@ export async function changeUserPassword(currentPassword, newPassword) {
  */
 export async function logoutUser() {
   try {
-    await signOut(auth);
+    sessionStorage.removeItem("sf_demo_mode");
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    if (isFirebaseConfigured()) {
+      await signOut(auth);
+    }
   } finally {
     window.location.replace("index.html");
   }
@@ -234,6 +241,24 @@ export function guardPublicAuthPage() {
  */
 export function guardProtectedPage(onAuthenticated) {
   if (!isFirebaseConfigured()) {
+    const params = new URLSearchParams(window.location.search);
+    const wantsDemo = params.get("demo") === "1" || sessionStorage.getItem("sf_demo_mode") === "1";
+    if (wantsDemo) {
+      try {
+        sessionStorage.setItem("sf_demo_mode", "1");
+      } catch {
+        // ignore storage errors
+      }
+      if (typeof onAuthenticated === "function") {
+        onAuthenticated({
+          uid: "demo_budi",
+          displayName: "Budi Santoso",
+          email: "budi@kebuncabai.id",
+          isDemo: true,
+        });
+      }
+      return () => {};
+    }
     window.location.replace("index.html");
     return () => {};
   }
