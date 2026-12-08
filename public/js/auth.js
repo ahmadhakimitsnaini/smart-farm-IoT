@@ -109,6 +109,7 @@ export function validateRegisterInput({ name, email, password, confirmPassword }
  * @param {import("firebase/auth").User} user
  * @param {string} [overrideName]
  */
+
 export async function ensureUserProfileInRTDB(user, overrideName) {
   if (!user?.uid) return null;
   const userRef = ref(db, `users/${user.uid}`);
@@ -149,6 +150,7 @@ export async function loginWithEmail(email, password) {
 /**
  * Registrasi akun baru, simpan displayName di Auth, dan inisialisasi node `users/{uid}` di RTDB.
  */
+
 export async function registerWithEmail({ name, email, password }) {
   if (!isFirebaseConfigured()) {
     throw new Error("Konfigurasi Firebase belum diisi pada public/js/firebase-config.js.");
