@@ -9,14 +9,14 @@ Aplikasi web monitoring dan kontrol *real-time* untuk perkebunan cabai menggunak
 
 ## 1. Inventaris Hardware & Fitur Utama
 
-### Hardware Aktual (Fase 1 / MVP)
-| Kategori | Modul Hardware | Parameter / Fungsi |
-| :--- | :--- | :--- |
-| **Sensor 1** | **DHT22** | Suhu Udara (`temperature`, °C) & Kelembapan Udara (`humidity`, %) |
-| **Sensor 2** | **Soil Moisture Sensor** | Kelembapan Tanah (`soil_moisture`, %) |
-| **Sensor 3** | **DFRobot SEN0244** *(Gravity Analog TDS)* | Nutrisi Air / TDS (`tds`, `0–1000 ppm`) + turunan `ec = tds / 500` (mS/cm) |
-| **Aktuator** | **Relay Pompa Irigasi** | Pompa air aktif (`irrigation_pump`) dengan pola *Device Shadow* & *guardrails* keselamatan |
-| **Placeholder** | Pemberian Nutrisi | Ditampilkan *"Perangkat belum terpasang"* pada halaman Kontrol & Riwayat; data TDS SEN0244 tetap dipakai untuk monitoring & rekomendasi AI |
+### Hardware Aktual (3 Sensor Fisik + 2 Relay Aktuator)
+| Komponen | Pin Komponen | Pin ESP32 | Parameter / Fungsi |
+| :--- | :--- | :--- | :--- |
+| **TDS Module** *(DFRobot SEN0244)* | `AO` / `VCC` / `GND` | `GPIO 35` / `3.3V` / `GND` | Nutrisi Air / TDS (`0–1000 ppm`) + turunan `ec = tds / 500` (mS/cm) |
+| **Soil Moisture** | `AO` / `VCC` / `GND` | `GPIO 34` / `3.3V` / `GND` | Kelembapan Tanah (`soil_moisture`, %) |
+| **DHT22** | `DATA` / `VCC` / `GND` | `GPIO 4` / `3.3V` / `GND` | Suhu Udara (`temperature`, °C) & Kelembapan Udara (`humidity`, %) |
+| **Relay 1** *(Pompa Irigasi)* | `IN1` | `GPIO 26` | Kontrol pompa air (`irrigation_pump`, maks 180 dtk, mode `AUTO`/`MANUAL`) |
+| **Relay 2** *(Pompa Nutrisi)* | `IN2` | `GPIO 27` | Kontrol dosis nutrisi (`nutrition_pump`, maks 60 dtk, *one-shot*) |
 
 ### 9 Layar Aplikasi
 1. **Login (`public/index.html`)** — Masuk Email/Password, toggle lihat password, modal *Lupa Password*.
@@ -107,13 +107,13 @@ cp .env.example .env
 
 ### Mode Penggunaan
 ```bash
-# 1. Mode normal (kirim sensors/latest tiap 5 dtk, history tiap 30 dtk)
+# 1. Mode normal 3 sensor + 2 relay (kirim sensors/latest tiap 5 dtk, history tiap 30 dtk)
 python3 esp32_simulator.py
 
 # 2. Mode pemicu anomali kritis (uji Early Warning & deduplikasi notifikasi)
 python3 esp32_simulator.py --anomaly dry        # Pilihan: dry, hot, tds_low, tds_high
 
-# 3. Mode uji cepat Guardrail (demo live safety_lock: max run-time 15 dtk, cooldown 20 dtk)
+# 3. Mode uji cepat Guardrail (demo live safety_lock: max run-time 15/10 dtk, cooldown 20 dtk)
 python3 esp32_simulator.py --fast-guardrail
 
 # 4. Mode dry-run lokal (tanpa koneksi Firebase, cek 3 iterasi di terminal)
@@ -127,12 +127,13 @@ python3 esp32_simulator.py --dry-run --ticks 3 --interval 1
 1. Instal library berikut di Arduino IDE / PlatformIO:
    * `DHT sensor library` (Adafruit) + `Adafruit Unified Sensor`
    * `ArduinoJson` (v7.x)
-2. Rangkai pin sesuai definisi pada `firmware/esp32_smart_farming.ino`:
-   * `DHT22` → `GPIO 4`
-   * `Soil Moisture (Analog)` → `GPIO 34` (ADC1)
-   * `DFRobot SEN0244 (Analog TDS)` → `GPIO 35` (ADC1)
-   * `Relay Pompa Irigasi` → `GPIO 26`
-3. Isi kredensial Wi-Fi & Firebase pada bagian atas file `.ino` (kalibrasi nilai `SOIL_ADC_DRY` dan `SOIL_ADC_WET` sesuai media tanam), lalu flash ke board ESP32.
+2. Rangkai pin sesuai pemetaan hardware:
+   * `TDS Module (SEN0244)` → `AO: GPIO 35`, `VCC: 3.3V` *(jika didukung modul)*, `GND: GND`
+   * `Soil Moisture` → `AO: GPIO 34`, `VCC: 3.3V`, `GND: GND`
+   * `DHT22` → `DATA: GPIO 4`, `VCC: 3.3V`, `GND: GND`
+   * `Relay 1 (Pompa Irigasi)` → `IN1: GPIO 26`
+   * `Relay 2 (Pompa Nutrisi)` → `IN2: GPIO 27`
+3. Isi kredensial Wi-Fi & Firebase pada bagian atas file `.ino` (kalibrasi nilai `SOIL_ADC_DRY` dan `SOIL_ADC_WET` sesuai media tanam, serta cek `RELAY_ACTIVE_LOW`), lalu flash ke board ESP32.
 
 ---
 
