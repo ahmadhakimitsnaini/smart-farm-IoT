@@ -159,7 +159,7 @@ function renderShellState(state) {
       ? "Online · sinkron 5 dtk"
       : "Offline · data tidak terbaru";
     devMetaEl.className = `text-xs font-medium ${
-      state.isOnline ? "text-forest" : "text-forest"
+      state.isOnline ? "text-forest" : "text-sf-error-text"
     }`;
   }
 }

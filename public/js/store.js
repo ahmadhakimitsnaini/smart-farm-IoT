@@ -20,6 +20,7 @@ import {
 import {
   DEFAULT_THRESHOLDS,
   GUARDRAILS,
+  HARDWARE_CAPABILITIES,
   SENSOR_META,
   STATUS_LEVELS,
   evaluateAllSensors,
@@ -197,30 +198,34 @@ export function initStore(user) {
     notify("sensors");
   });
 
-  // 6. Desired state kontrol (`controls`)
-  attachListener(ref(db, "controls"), (val) => {
-    state.controls = val || null;
-    notify("controls");
-  });
+  // 6-7 & 9. Listener aktuator & log irigasi hanya didaftarkan bila pompa terpasang
+  if (HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP) {
+    attachListener(ref(db, "controls"), (val) => {
+      state.controls = val || null;
+      notify("controls");
+    });
 
-  // 7. Actual state aktuator (`actuator_status`)
-  attachListener(ref(db, "actuator_status"), (val) => {
-    state.actuatorStatus = val || null;
-    notify("actuatorStatus");
-  });
+    attachListener(ref(db, "actuator_status"), (val) => {
+      state.actuatorStatus = val || null;
+      notify("actuatorStatus");
+    });
+
+    const logsQuery = query(ref(db, "activity_logs"), orderByChild("timestamp"), limitToLast(50));
+    attachListener(logsQuery, (val) => {
+      state.activityLogs = toSortedList(val, "desc");
+      notify("activityLogs");
+    });
+  } else {
+    state.controls = null;
+    state.actuatorStatus = null;
+    state.activityLogs = [];
+  }
 
   // 8. 50 data historis terakhir (`history`) untuk grafik ringkas dashboard
   const historyQuery = query(ref(db, "history"), orderByChild("timestamp"), limitToLast(50));
   attachListener(historyQuery, (val) => {
     state.history = toSortedList(val, "asc");
     notify("history");
-  });
-
-  // 9. 50 log aktivitas terakhir (`activity_logs`)
-  const logsQuery = query(ref(db, "activity_logs"), orderByChild("timestamp"), limitToLast(50));
-  attachListener(logsQuery, (val) => {
-    state.activityLogs = toSortedList(val, "desc");
-    notify("activityLogs");
   });
 
   // 10. 50 notifikasi terakhir (`notifications`)
@@ -299,7 +304,9 @@ export function initDemoStore(user) {
   state.serverTimeOffset = 0;
   state.device = {
     name: "Kebun Cabai 01",
-    firmware: "1.2.0",
+    firmware_version: "2.0.0",
+    sensors_installed: [...HARDWARE_CAPABILITIES.SENSORS_INSTALLED],
+    actuators_installed: [...HARDWARE_CAPABILITIES.ACTUATORS_INSTALLED],
     last_seen: now,
   };
   state.isOnline = true;
@@ -322,13 +329,23 @@ export function initDemoStore(user) {
     mode: "AUTO",
     irrigation_pump: false,
     duration_seconds: 120,
+    nutrition_pump: false,
+    nutrition_duration_seconds: 30,
     command_id: "demo_init",
     updated_at: now - 2 * hourMs,
   };
   state.actuatorStatus = {
     irrigation_pump: false,
+    nutrition_pump: false,
     active_mode: "AUTO",
     remaining_seconds: 0,
+    nutrition_remaining_seconds: 0,
+    last_watering_at: now - 2 * hourMs,
+    last_watering_duration: 120,
+    last_watering_mode: "AUTO",
+    last_nutrition_at: now - 6 * hourMs,
+    last_nutrition_duration: 30,
+    last_nutrition_mode: "MANUAL",
     safety_lock: false,
     cooldown_until: 0,
     last_command_id: "demo_init",
@@ -378,7 +395,7 @@ export function initDemoStore(user) {
   demoFullHistory = hist.sort((a, b) => a.timestamp - b.timestamp);
   state.history = demoFullHistory.slice(-50);
 
-  // 5+ riwayat penyiraman (sesuai Figma 2:17759)
+  // Riwayat demo Relay 1 (Pompa Irigasi) & Relay 2 (Pompa Nutrisi)
   state.activityLogs = [
     {
       id: "demo_act_1",
@@ -392,13 +409,13 @@ export function initDemoStore(user) {
     },
     {
       id: "demo_act_2",
-      actuator: "irrigation_pump",
+      actuator: "nutrition_pump",
       action: "ON",
-      duration_seconds: 120,
-      trigger: "AUTO",
-      actor: "esp32_01",
+      duration_seconds: 30,
+      trigger: "MANUAL",
+      actor: "budi@kebuncabai.id",
       confirmed: true,
-      timestamp: now - 4 * hourMs,
+      timestamp: now - 6 * hourMs,
     },
     {
       id: "demo_act_3",
@@ -408,37 +425,17 @@ export function initDemoStore(user) {
       trigger: "AUTO",
       actor: "esp32_01",
       confirmed: true,
-      timestamp: now - 6 * hourMs,
-    },
-    {
-      id: "demo_act_4",
-      actuator: "irrigation_pump",
-      action: "ON",
-      duration_seconds: 120,
-      trigger: "AUTO",
-      actor: "esp32_01",
-      confirmed: true,
       timestamp: now - dayMs - 2 * hourMs,
-    },
-    {
-      id: "demo_act_5",
-      actuator: "irrigation_pump",
-      action: "ON",
-      duration_seconds: 120,
-      trigger: "AUTO",
-      actor: "esp32_01",
-      confirmed: true,
-      timestamp: now - dayMs - 4 * hourMs,
     },
   ];
 
-  // 6 notifikasi (sesuai Figma 2:17698 — 2 unread awal agar tombol "Tandai semua dibaca" bisa diuji)
+  // Notifikasi demo (2 unread awal)
   state.notifications = [
     {
       id: "demo_n_1",
       type: "WARNING",
       title: "Suhu udara sempat tinggi",
-      message: "Suhu mencapai 34°C pada 09.15. Kini 29°C; lanjutkan pemantauan.",
+      message: "Sensor DHT22 mencatat 34°C pada 09.15. Kini 29°C; lanjutkan pemantauan.",
       read: false,
       timestamp: now - 45 * 60 * 1000,
     },
@@ -446,7 +443,7 @@ export function initDemoStore(user) {
       id: "demo_n_2",
       type: "INFO",
       title: "Penyiraman otomatis selesai",
-      message: "Pompa beroperasi selama 2 menit. Balasan ESP32 diterima.",
+      message: "Relay 1 (Pompa air) beroperasi selama 2 menit. Balasan ESP32 diterima.",
       read: false,
       timestamp: now - 2 * hourMs,
     },
@@ -468,17 +465,9 @@ export function initDemoStore(user) {
     },
     {
       id: "demo_n_5",
-      type: "WARNING",
-      title: "Pengingat pemeriksaan sensor",
-      message: "Periksa kebersihan dan posisi probe tanah secara berkala.",
-      read: true,
-      timestamp: now - dayMs - 5 * hourMs,
-    },
-    {
-      id: "demo_n_6",
       type: "INFO",
       title: "Perangkat berhasil terhubung",
-      message: "ESP32-01 terdaftar pada Kebun Cabai 01.",
+      message: "ESP32-01 (3 sensor + 2 relay) terdaftar pada Kebun Cabai 01.",
       read: true,
       timestamp: now - 2 * dayMs,
     },
@@ -517,14 +506,25 @@ function applyDemoActuatorConfirmation(payload, commandId) {
   const prev = state.actuatorStatus || {};
   const nextPump =
     typeof payload.irrigation_pump === "boolean" ? payload.irrigation_pump : prev.irrigation_pump;
+  const nextNutr =
+    typeof payload.nutrition_pump === "boolean" ? payload.nutrition_pump : prev.nutrition_pump;
   const nextMode = payload.mode || prev.active_mode || "AUTO";
   const nextDur = Number(payload.duration_seconds) || 0;
+  const nextNutrDur = Number(payload.nutrition_duration_seconds) || 0;
 
   state.actuatorStatus = {
     ...prev,
     irrigation_pump: Boolean(nextPump),
+    nutrition_pump: Boolean(nextNutr),
     active_mode: nextMode,
-    remaining_seconds: nextPump ? nextDur : 0,
+    remaining_seconds:
+      typeof payload.irrigation_pump === "boolean" ? (nextPump ? nextDur : 0) : prev.remaining_seconds || 0,
+    nutrition_remaining_seconds:
+      typeof payload.nutrition_pump === "boolean"
+        ? nextNutr
+          ? nextNutrDur
+          : 0
+        : prev.nutrition_remaining_seconds || 0,
     last_command_id: commandId,
     last_updated: Date.now(),
   };
@@ -536,6 +536,23 @@ function applyDemoActuatorConfirmation(payload, commandId) {
         actuator: "irrigation_pump",
         action: nextPump ? "ON" : "OFF",
         duration_seconds: nextPump ? nextDur : 0,
+        trigger: "MANUAL",
+        actor: state.userProfile?.email || "budi@kebuncabai.id",
+        confirmed: true,
+        timestamp: Date.now(),
+      },
+      ...state.activityLogs,
+    ];
+    notify("activityLogs");
+  }
+
+  if (typeof payload.nutrition_pump === "boolean") {
+    state.activityLogs = [
+      {
+        id: `demo_nutr_${Date.now()}`,
+        actuator: "nutrition_pump",
+        action: nextNutr ? "ON" : "OFF",
+        duration_seconds: nextNutr ? nextNutrDur : 0,
         trigger: "MANUAL",
         actor: state.userProfile?.email || "budi@kebuncabai.id",
         confirmed: true,
@@ -682,8 +699,8 @@ export function getRuleBasedInsight(currentState = state) {
     return {
       source: "RULE_BASED",
       headline: "Kelembapan tanah kritis, pertimbangkan penyiraman.",
-      summary: `Kelembapan tanah berada di ${Math.round(moist)}% (di bawah batas aman ${thresholds.soil_moisture.min}%). Verifikasi kondisi media tanam sebelum menjalankan pompa 1–2 menit.`,
-      wateringAdvice: `Disarankan menyiram 2 menit setelah memeriksa kondisi fisik tanah (saat ini ${Math.round(moist)}%).`,
+      summary: `Kelembapan tanah berada di ${Math.round(moist)}% (di bawah batas aman ${thresholds.soil_moisture.min}%). Verifikasi kondisi media tanam sebelum menjalankan Relay 1 (Pompa air) 1–2 menit.`,
+      wateringAdvice: `Disarankan menyiram 2 menit via Kontrol Irigasi setelah memeriksa kondisi fisik tanah (saat ini ${Math.round(moist)}%).`,
       nutritionAdvice: buildNutritionAdvice(tds, tdsEval, thresholds.tds),
     };
   }
@@ -728,7 +745,7 @@ export function getRuleBasedInsight(currentState = state) {
   return {
     source: "RULE_BASED",
     headline: "Pertahankan jadwal, kondisi kebun optimal.",
-    summary: `Seluruh 4 sensor berada pada rentang normal (Suhu ${temp.toFixed(1)}°C, Tanah ${Math.round(moist)}%, TDS ${Math.round(tds)} ppm).`,
+    summary: `Seluruh 3 sensor (4 parameter) berada pada rentang normal (Suhu ${temp.toFixed(1)}°C, Tanah ${Math.round(moist)}%, TDS ${Math.round(tds)} ppm).`,
     wateringAdvice: `Kelembapan tanah optimal (${Math.round(moist)}%). Tidak perlu penyiraman tambahan saat ini.`,
     nutritionAdvice: buildNutritionAdvice(tds, tdsEval, thresholds.tds),
   };
@@ -740,10 +757,10 @@ function buildNutritionAdvice(tds, tdsEval, tdsThreshold) {
   }
   const ec = tdsToEc(tds);
   if (tdsEval.level === STATUS_LEVELS.NORMAL) {
-    return `TDS terukur ${Math.round(tds)} ppm (EC ${ec} mS/cm) dalam rentang normal (${tdsThreshold.min}–${tdsThreshold.max} ppm). Pompa nutrisi belum terpasang; pertahankan pemupukan rutin.`;
+    return `TDS terukur ${Math.round(tds)} ppm (EC ${ec} mS/cm) dalam rentang normal (${tdsThreshold.min}–${tdsThreshold.max} ppm). Pertahankan dosis nutrisi saat ini.`;
   }
   if (tdsEval.direction === "low") {
-    return `TDS terukur ${Math.round(tds)} ppm (EC ${ec} mS/cm), di bawah target ${tdsThreshold.min} ppm. Pertimbangkan penambahan larutan nutrisi secara manual.`;
+    return `TDS terukur ${Math.round(tds)} ppm (EC ${ec} mS/cm), di bawah target ${tdsThreshold.min} ppm. Pertimbangkan menjalankan Relay 2 (Pompa nutrisi) 15–30 detik melalui menu Kontrol.`;
   }
-  return `TDS terukur ${Math.round(tds)} ppm (EC ${ec} mS/cm), di atas batas ${tdsThreshold.max} ppm. Pertimbangkan pengenceran air baku sebelum pemupukan berikutnya.`;
+  return `TDS terukur ${Math.round(tds)} ppm (EC ${ec} mS/cm), di atas batas ${tdsThreshold.max} ppm. Tunda pemberian nutrisi dan pertimbangkan pengenceran air baku.`;
 }
