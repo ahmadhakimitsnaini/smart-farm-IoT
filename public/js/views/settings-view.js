@@ -268,7 +268,7 @@ function renderTemplate(container) {
                 ${escapeHtml(WORKSPACE_NAME)} &middot; Firmware v1.2.0
               </p>
               <p class="text-xs text-sf-secondary mt-1.5 mb-0">
-                4 sensor (DHT22, Soil Moisture, SEN0244) / 1 pompa air / Nutrisi belum tersedia
+                3 sensor aktif (DHT22 GPIO 4, Soil Moisture GPIO 34, TDS GPIO 35) &middot; Kontrol aktuator dalam tahap pengembangan
               </p>
             </div>
 
@@ -279,9 +279,9 @@ function renderTemplate(container) {
 
           <!-- Info Kendali -->
           <section class="sf-card-soft p-6 space-y-1.5">
-            <h3 class="text-sm font-semibold text-dark-green m-0">Anda tetap memegang kendali</h3>
+            <h3 class="text-sm font-semibold text-dark-green m-0">Ambang batas pemantauan dinamis</h3>
             <p class="text-xs sm:text-sm text-forest/90 m-0 leading-relaxed">
-              Perubahan ambang tidak langsung mengaktifkan pompa. Periksa konfigurasi otomatis sebelum menyimpan.
+              Perubahan ambang batas langsung memperbarui klasifikasi Normal, Pantau, dan Kritis pada dashboard serta peringatan notifikasi.
             </p>
           </section>
         </div>

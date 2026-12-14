@@ -8,6 +8,7 @@
 
 import { WORKSPACE_NAME } from "../firebase-config.js";
 import {
+  HARDWARE_CAPABILITIES,
   SENSOR_KEYS,
   SENSOR_META,
   STATUS_LEVELS,
@@ -109,7 +110,7 @@ function renderTemplate(container) {
         <div>
           <h2 id="dash-workspace-title" class="text-lg font-bold text-dark-green m-0">${escapeHtml(WORKSPACE_NAME)}</h2>
           <p id="dash-summary-line" class="text-sm text-forest font-medium mt-1 mb-0">
-            4 sensor aktif / Mode Otomatis / Pompa OFF
+            3 sensor aktif (4 parameter) / Mode Monitoring / Tanpa aktuator
           </p>
           <p id="dash-sync-line" class="text-xs text-sf-secondary mt-1 mb-0">
             Menunggu sinkronisasi data sensor...
@@ -123,7 +124,7 @@ function renderTemplate(container) {
             MENUNGGU DATA
           </span>
           <span id="dash-attention-text" class="text-xs text-sf-secondary">
-            Memeriksa status 4 sensor
+            Memeriksa status 3 sensor (4 parameter)
           </span>
         </div>
       </section>
@@ -213,8 +214,11 @@ function renderTemplate(container) {
       <!-- Baris Bawah: Perangkat & Irigasi + Penyiraman Terakhir -->
       <section class="grid grid-cols-1 md:grid-cols-2 gap-5">
         <article class="sf-card p-6 flex flex-col justify-between gap-4">
-          <div class="flex items-center justify-between">
-            <h3 class="text-base font-semibold text-dark-green m-0">Perangkat &amp; irigasi</h3>
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 class="text-base font-semibold text-dark-green m-0">Perangkat &amp; aktuator</h3>
+              <span class="sf-badge sf-badge-warning !text-[10px] !py-0.5 !px-2">Aktuator: Tahap Pengembangan</span>
+            </div>
             <button
               type="button"
               id="dash-open-controls-btn"
@@ -224,17 +228,21 @@ function renderTemplate(container) {
             </button>
           </div>
 
-          <div class="grid grid-cols-2 gap-4 py-1">
-            <div class="flex items-center gap-2.5 flex-wrap">
-              <span class="text-sm font-semibold text-dark-green">ESP32-01</span>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 py-1">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs font-semibold text-dark-green">ESP32-01</span>
               <span id="dash-dev-badge" class="sf-badge sf-badge-muted">
                 <span id="dash-dev-dot" class="sf-dot sf-dot-offline"></span>
                 <span id="dash-dev-text">Offline</span>
               </span>
             </div>
-            <div class="flex items-center gap-2.5 flex-wrap">
-              <span class="text-sm font-semibold text-dark-green">Pompa air</span>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs font-semibold text-dark-green">Relay 1 (Air)</span>
               <span id="dash-pump-badge" class="sf-badge sf-badge-muted">OFF</span>
+            </div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="text-xs font-semibold text-dark-green">Relay 2 (Nutrisi)</span>
+              <span id="dash-nutr-badge" class="sf-badge sf-badge-muted">OFF</span>
             </div>
           </div>
 
@@ -244,8 +252,11 @@ function renderTemplate(container) {
         </article>
 
         <article class="sf-card p-6 flex flex-col justify-between gap-4">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-base font-semibold text-dark-green m-0">Penyiraman terakhir</h3>
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2 flex-wrap">
+              <h3 class="text-base font-semibold text-dark-green m-0">Penyiraman terakhir</h3>
+              <span class="sf-badge sf-badge-warning !text-[10px] !py-0.5 !px-2">Tahap Pengembangan</span>
+            </div>
             <span id="dash-watering-badge" class="sf-badge sf-badge-muted">Belum ada</span>
           </div>
 
@@ -373,7 +384,7 @@ function updateAlertBanner(state) {
     (k) => state.evaluation.results[k]?.level === STATUS_LEVELS.CRITICAL
   );
 
-  if (safetyLocked) {
+  if (HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP && safetyLocked) {
     banner.className =
       "rounded-2xl px-5 py-3.5 border flex items-start gap-3 bg-sf-error border-[#F5C6C0] text-sf-error-text";
     titleEl.textContent = "Safety Lock Aktif — Pompa dihentikan otomatis";
@@ -387,7 +398,7 @@ function updateAlertBanner(state) {
       "rounded-2xl px-5 py-3.5 border flex items-start gap-3 bg-sf-warning border-[#F5DFB0] text-sf-warning-text";
     titleEl.textContent = "Perangkat ESP32-01 sedang OFFLINE (Data mungkin tidak mutakhir)";
     msgEl.textContent =
-      "Tidak ada sinyal dalam > 30 detik terakhir. Seluruh tombol kontrol dinonaktifkan hingga perangkat kembali terhubung.";
+      "Tidak ada sinyal dalam > 30 detik terakhir. Periksa catu daya atau koneksi Wi-Fi ESP32 hingga data kembali tersinkron.";
     return;
   }
 
@@ -438,13 +449,18 @@ function updateDashboardUI(state) {
   const wsTitle = rootEl.querySelector("#dash-workspace-title");
   if (wsTitle) wsTitle.textContent = workspaceName;
 
+  const hasPump = HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP;
+  const hasNutr = HARDWARE_CAPABILITIES.HAS_NUTRITION_VALVE;
   const activeMode =
     state.actuatorStatus?.active_mode || state.controls?.mode || "AUTO";
   const modeLabel = activeMode === "AUTO" ? "Mode otomatis" : "Mode manual";
-  const pumpOn = Boolean(state.actuatorStatus?.irrigation_pump);
+  const pumpOn = hasPump && Boolean(state.actuatorStatus?.irrigation_pump);
+  const nutrOn = hasNutr && Boolean(state.actuatorStatus?.nutrition_pump);
   const summaryLine = rootEl.querySelector("#dash-summary-line");
   if (summaryLine) {
-    summaryLine.textContent = `4 sensor aktif / ${modeLabel} / Pompa ${pumpOn ? "ON" : "OFF"}`;
+    summaryLine.textContent = hasPump
+      ? `3 sensor (4 parameter) / ${modeLabel} / Air ${pumpOn ? "ON" : "OFF"} · Nutrisi ${nutrOn ? "ON" : "OFF"}`
+      : "3 sensor aktif (4 parameter) / Mode Monitoring / Tanpa aktuator";
   }
 
   const syncLine = rootEl.querySelector("#dash-sync-line");
@@ -477,7 +493,7 @@ function updateDashboardUI(state) {
       condPill.textContent = "KONDISI OPTIMAL";
       condPill.className =
         "inline-flex items-center px-4 py-1.5 rounded-full bg-white text-xs font-semibold tracking-wide text-forest border border-sf-border/80";
-      attText.textContent = "Seluruh 4 sensor dalam batas normal";
+      attText.textContent = "Seluruh 3 sensor (4 parameter) dalam batas normal";
     }
   }
 
@@ -547,7 +563,10 @@ function updateDashboardUI(state) {
 
   const pumpBadge = rootEl.querySelector("#dash-pump-badge");
   if (pumpBadge) {
-    if (state.actuatorStatus?.safety_lock) {
+    if (!hasPump) {
+      pumpBadge.className = "sf-badge sf-badge-muted";
+      pumpBadge.textContent = "Belum terpasang";
+    } else if (state.actuatorStatus?.safety_lock) {
       pumpBadge.className = "sf-badge sf-badge-critical";
       pumpBadge.textContent = "Safety Lock";
     } else if (pumpOn) {
@@ -557,6 +576,24 @@ function updateDashboardUI(state) {
     } else {
       pumpBadge.className = "sf-badge sf-badge-muted";
       pumpBadge.textContent = "OFF";
+    }
+  }
+
+  const nutrBadge = rootEl.querySelector("#dash-nutr-badge");
+  if (nutrBadge) {
+    if (!hasNutr) {
+      nutrBadge.className = "sf-badge sf-badge-muted";
+      nutrBadge.textContent = "Belum terpasang";
+    } else if (state.actuatorStatus?.safety_lock) {
+      nutrBadge.className = "sf-badge sf-badge-critical";
+      nutrBadge.textContent = "Safety Lock";
+    } else if (nutrOn) {
+      nutrBadge.className = "sf-badge sf-badge-normal";
+      const rem = Number(state.actuatorStatus?.nutrition_remaining_seconds) || 0;
+      nutrBadge.textContent = rem > 0 ? `ON · ${rem} dtk` : "ON";
+    } else {
+      nutrBadge.className = "sf-badge sf-badge-muted";
+      nutrBadge.textContent = "OFF";
     }
   }
 
@@ -590,7 +627,13 @@ function updateDashboardUI(state) {
         : "Manual";
 
   if (wateringBadge && wateringTime && wateringMeta) {
-    if (pumpOn) {
+    if (!hasPump) {
+      wateringBadge.className = "sf-badge sf-badge-muted";
+      wateringBadge.textContent = "Monitoring-Only";
+      wateringTime.textContent = "Pompa & nutrisi belum terpasang";
+      wateringMeta.textContent =
+        "Sistem aktif memantau DHT22, Soil Moisture, dan TDS SEN0244 secara real-time.";
+    } else if (pumpOn) {
       wateringBadge.className = "sf-badge sf-badge-normal";
       wateringBadge.textContent = "Berjalan";
       wateringTime.textContent = "Sedang menyiram...";
@@ -642,7 +685,7 @@ export function mount(container, { navigateTo }) {
   });
 
   rootEl.querySelector("#dash-open-controls-btn")?.addEventListener("click", () => {
-    navigateTo("controls");
+    navigateTo(HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP ? "controls" : "monitoring");
   });
 
   // Render awal & berlangganan store

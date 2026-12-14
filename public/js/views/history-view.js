@@ -7,6 +7,7 @@
  */
 
 import {
+  HARDWARE_CAPABILITIES,
   formatSensorValue,
   tdsToEc,
   validateSensorPayload,
@@ -71,19 +72,25 @@ function renderTemplate(container) {
         <article class="sf-card p-5">
           <p class="text-xs font-normal text-sf-secondary m-0">Pembacaan hari ini</p>
           <p id="hist-kpi-readings" class="text-[28px] font-bold text-dark-green sf-tabular mt-2 mb-1 leading-tight">0</p>
-          <p class="text-[11px] text-sf-secondary m-0">4 sensor aktif</p>
+          <p class="text-[11px] text-sf-secondary m-0">3 sensor &middot; 4 parameter aktif</p>
         </article>
 
         <article class="sf-card p-5">
-          <p class="text-xs font-normal text-sf-secondary m-0">Penyiraman</p>
-          <p id="hist-kpi-watering" class="text-[28px] font-bold text-dark-green sf-tabular mt-2 mb-1 leading-tight">0 kali</p>
-          <p id="hist-kpi-watering-sub" class="text-[11px] text-sf-secondary m-0">Total durasi 0 menit</p>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-normal text-sf-secondary m-0">Penyiraman</p>
+            <span class="sf-badge sf-badge-warning !text-[10px] !py-0.5 !px-2">Tahap Pengembangan</span>
+          </div>
+          <p id="hist-kpi-watering" class="text-[28px] font-bold text-dark-green sf-tabular mt-2 mb-1 leading-tight">&mdash;</p>
+          <p id="hist-kpi-watering-sub" class="text-[11px] text-sf-secondary m-0">Perangkat belum tersedia</p>
         </article>
 
         <article class="sf-card p-5">
-          <p class="text-xs font-normal text-sf-secondary m-0">Pemberian nutrisi</p>
-          <p class="text-[28px] font-bold text-dark-green sf-tabular mt-2 mb-1 leading-tight">&mdash;</p>
-          <p class="text-[11px] text-sf-secondary m-0">Perangkat belum tersedia</p>
+          <div class="flex items-center justify-between gap-2">
+            <p class="text-xs font-normal text-sf-secondary m-0">Pemberian nutrisi</p>
+            <span class="sf-badge sf-badge-warning !text-[10px] !py-0.5 !px-2">Tahap Pengembangan</span>
+          </div>
+          <p id="hist-kpi-nutrition" class="text-[28px] font-bold text-dark-green sf-tabular mt-2 mb-1 leading-tight">0 kali</p>
+          <p id="hist-kpi-nutrition-sub" class="text-[11px] text-sf-secondary m-0">Total durasi 0 detik</p>
         </article>
       </section>
 
@@ -205,9 +212,13 @@ function getFilteredSensorRows() {
   });
 }
 
-function getFilteredWateringRows(state) {
+function getFilteredActivityRows(state, actuatorType) {
   const q = searchQuery.trim().toLowerCase();
-  const logs = state.activityLogs || [];
+  const logs = (state.activityLogs || []).filter((item) =>
+    actuatorType === "nutrition_pump"
+      ? item.actuator === "nutrition_pump"
+      : item.actuator !== "nutrition_pump"
+  );
   return logs.filter((item) => {
     const iso = formatIsoDateWIB(item.timestamp);
     if (selectedDateIso && iso !== selectedDateIso) return false;
@@ -231,6 +242,14 @@ function getFilteredWateringRows(state) {
       .toLowerCase();
     return haystack.includes(q);
   });
+}
+
+function getFilteredWateringRows(state) {
+  return getFilteredActivityRows(state, "irrigation_pump");
+}
+
+function getFilteredNutritionRows(state) {
+  return getFilteredActivityRows(state, "nutrition_pump");
 }
 
 function updateKpiCards(state) {
@@ -261,8 +280,37 @@ function updateKpiCards(state) {
   const wateringEl = rootEl.querySelector("#hist-kpi-watering");
   const wateringSubEl = rootEl.querySelector("#hist-kpi-watering-sub");
   if (wateringEl && wateringSubEl) {
-    wateringEl.textContent = `${targetWaterings.length} kali`;
-    wateringSubEl.textContent = `Total durasi ${formatDuration(totalSec)}`;
+    if (!HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP) {
+      wateringEl.textContent = "—";
+      wateringSubEl.textContent = "Perangkat belum tersedia";
+    } else {
+      wateringEl.textContent = `${targetWaterings.length} kali`;
+      wateringSubEl.textContent = `Total durasi ${formatDuration(totalSec)}`;
+    }
+  }
+
+  const nutritionLogs = (state.activityLogs || []).filter(
+    (log) => log.actuator === "nutrition_pump" && log.action === "ON"
+  );
+  const todayNutritions = nutritionLogs.filter(
+    (log) => formatIsoDateWIB(log.timestamp) === todayIso
+  );
+  const targetNutritions = todayNutritions.length > 0 ? todayNutritions : nutritionLogs;
+  const totalNutrSec = targetNutritions.reduce(
+    (sum, item) => sum + (Number(item.duration_seconds) || 0),
+    0
+  );
+
+  const nutrEl = rootEl.querySelector("#hist-kpi-nutrition");
+  const nutrSubEl = rootEl.querySelector("#hist-kpi-nutrition-sub");
+  if (nutrEl && nutrSubEl) {
+    if (!HARDWARE_CAPABILITIES.HAS_NUTRITION_VALVE) {
+      nutrEl.textContent = "—";
+      nutrSubEl.textContent = "Perangkat belum tersedia";
+    } else {
+      nutrEl.textContent = `${targetNutritions.length} kali`;
+      nutrSubEl.textContent = `Total durasi ${formatDuration(totalNutrSec)}`;
+    }
   }
 }
 
@@ -282,7 +330,10 @@ function renderPagination(totalItems, totalPages) {
   const buttonsEl = rootEl?.querySelector("#hist-page-buttons");
   if (!bar || !summaryEl || !buttonsEl) return;
 
-  if (activeTab === "nutrition") {
+  if (
+    (activeTab === "nutrition" && !HARDWARE_CAPABILITIES.HAS_NUTRITION_VALVE) ||
+    (activeTab === "watering" && !HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP)
+  ) {
     bar.classList.add("hidden");
     return;
   }
@@ -361,8 +412,8 @@ function renderTable(state) {
 
   updateTabStyles();
 
-  // Tab 3: Nutrisi (Empty State sesuai Figma 2:17888)
-  if (activeTab === "nutrition") {
+  // Tab 3: Nutrisi (Relay 2 — GPIO 27)
+  if (activeTab === "nutrition" && !HARDWARE_CAPABILITIES.HAS_NUTRITION_VALVE) {
     wrap.innerHTML = `
       <div class="min-h-[380px] flex flex-col items-center justify-center px-6 py-12">
         <div class="w-full max-w-md text-left sm:text-center">
@@ -459,13 +510,48 @@ function renderTable(state) {
     return;
   }
 
-  // Tab 2: Penyiraman (`activity_logs` — 5 kolom bersih sesuai Figma 2:17759)
-  const filteredLogs = getFilteredWateringRows(state);
+  // Tab 2: Penyiraman — Empty state jika Mode Monitoring-Only (Skenario B)
+  if (!HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP) {
+    wrap.innerHTML = `
+      <div class="min-h-[380px] flex flex-col items-center justify-center px-6 py-12">
+        <div class="w-full max-w-md text-left sm:text-center">
+          <h3 class="text-[22px] font-semibold text-dark-green m-0 tracking-tight">
+            Belum ada aktivitas penyiraman
+          </h3>
+          <p class="text-[13px] text-sf-secondary mt-3 mb-7 leading-relaxed">
+            Perangkat pompa irigasi belum terpasang (Mode Monitoring 3 Sensor).<br />
+            Riwayat penyiraman akan muncul setelah relay pompa dihubungkan ke ESP32.
+          </p>
+          <button
+            type="button"
+            id="hist-view-monitoring-btn"
+            class="sf-btn sf-btn-primary h-11 px-8 rounded-[10px] text-[13px]"
+          >
+            Lihat Monitoring Sensor
+          </button>
+        </div>
+      </div>
+    `;
+    wrap.querySelector("#hist-view-monitoring-btn")?.addEventListener("click", () => {
+      if (typeof navigateFn === "function") navigateFn("monitoring");
+    });
+    renderPagination(0, 1);
+    return;
+  }
+
+  // Tab 2 (Penyiraman — Relay 1) & Tab 3 (Nutrisi — Relay 2)
+  const isNutritionTab = activeTab === "nutrition";
+  const filteredLogs = isNutritionTab ? getFilteredNutritionRows(state) : getFilteredWateringRows(state);
   const totalPages = Math.max(1, Math.ceil(filteredLogs.length / PAGE_SIZE));
   if (currentPage > totalPages) currentPage = totalPages;
   const pageLogs = filteredLogs.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
 
   wrap.innerHTML = `
+    <div class="px-6 py-3 bg-sf-warning/70 border-b border-[#F5DFB0] text-xs text-sf-warning-text flex items-center justify-between gap-2 flex-wrap">
+      <span>
+        <strong>Dalam Tahap Pengembangan:</strong> Hardware prototype saat ini hanya menggunakan 3 sensor monitoring (tanpa relay/pompa fisik). Data di bawah berasal dari simulasi atau riwayat sebelumnya.
+      </span>
+    </div>
     <table class="w-full text-left border-collapse">
       <thead>
         <tr class="border-b border-sf-border text-xs font-normal text-sf-secondary">
@@ -480,11 +566,17 @@ function renderTable(state) {
         ${
           pageLogs.length === 0
             ? `<tr><td colspan="5" class="px-6 py-10 text-center text-xs text-sf-muted">
-                Belum ada riwayat aktivitas penyiraman yang cocok dengan filter saat ini.
+                Belum ada riwayat aktivitas ${isNutritionTab ? "pemberian nutrisi" : "penyiraman"} yang cocok dengan filter saat ini.
               </td></tr>`
             : pageLogs
                 .map((log) => {
-                  const cmdLabel = log.action === "ON" ? "Penyiraman" : "Pompa dimatikan";
+                  const cmdLabel = isNutritionTab
+                    ? log.action === "ON"
+                      ? "Pemberian nutrisi (Relay 2)"
+                      : "Pompa nutrisi dimatikan"
+                    : log.action === "ON"
+                      ? "Penyiraman (Relay 1)"
+                      : "Pompa air dimatikan";
                   const modeLabel =
                     log.trigger === "AUTO"
                       ? "Otomatis"
@@ -535,8 +627,13 @@ function handleExportCsv() {
   const state = getState();
   const dateSuffix = selectedDateIso || formatIsoDateWIB(getEstimatedServerNow()) || "data";
 
-  if (activeTab === "nutrition") {
+  if (activeTab === "nutrition" && !HARDWARE_CAPABILITIES.HAS_NUTRITION_VALVE) {
     showToast("Perangkat nutrisi belum terpasang; tidak ada data nutrisi untuk diekspor.", "warning");
+    return;
+  }
+
+  if (activeTab === "watering" && !HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP) {
+    showToast("Perangkat pompa irigasi belum terpasang; tidak ada data penyiraman untuk diekspor.", "warning");
     return;
   }
 
@@ -569,9 +666,13 @@ function handleExportCsv() {
     return;
   }
 
-  const logs = getFilteredWateringRows(state);
+  const isNutr = activeTab === "nutrition";
+  const logs = isNutr ? getFilteredNutritionRows(state) : getFilteredWateringRows(state);
   if (logs.length === 0) {
-    showToast("Tidak ada data aktivitas penyiraman untuk diekspor.", "warning");
+    showToast(
+      `Tidak ada data aktivitas ${isNutr ? "nutrisi" : "penyiraman"} untuk diekspor.`,
+      "warning"
+    );
     return;
   }
   const headers = [
@@ -585,15 +686,18 @@ function handleExportCsv() {
   ];
   const data = logs.map((l) => [
     formatDateTimeWIB(l.timestamp),
-    l.actuator || "irrigation_pump",
+    l.actuator || (isNutr ? "nutrition_pump" : "irrigation_pump"),
     l.action || "",
     Number(l.duration_seconds) || 0,
     l.trigger || "MANUAL",
     l.actor || "",
     l.confirmed !== false ? "Ya" : "Tidak",
   ]);
-  exportToCsv(`riwayat-penyiraman-${dateSuffix}.csv`, headers, data);
-  showToast(`Berhasil mengekspor ${logs.length} baris log penyiraman ke CSV.`, "success");
+  exportToCsv(`riwayat-${isNutr ? "nutrisi" : "penyiraman"}-${dateSuffix}.csv`, headers, data);
+  showToast(
+    `Berhasil mengekspor ${logs.length} baris log ${isNutr ? "nutrisi" : "penyiraman"} ke CSV.`,
+    "success"
+  );
 }
 
 function mergeHistoryRecords(records) {
