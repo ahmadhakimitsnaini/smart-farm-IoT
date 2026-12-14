@@ -10,6 +10,7 @@
 
 import { WORKSPACE_NAME } from "../firebase-config.js";
 import {
+  HARDWARE_CAPABILITIES,
   SENSOR_KEYS,
   SENSOR_META,
   STATUS_LEVELS,
@@ -105,7 +106,7 @@ export function generateRuleBasedReply(question, state) {
     if (evalMoist.level === STATUS_LEVELS.CRITICAL && evalMoist.direction === "low") {
       return {
         title: `Data sensor terakhir menunjukkan kelembapan tanah ${Math.round(moist)}% pada ${sensorTimeStr}. ${trendSentence}`,
-        body: `Alasan: nilai ${Math.round(moist)}% berada di bawah ambang kritis (${thresholds.soil_moisture.min}%). Verifikasi media tanam sebelum menjalankan penyiraman 2 menit.`,
+        body: `Alasan: nilai ${Math.round(moist)}% berada di bawah ambang kritis (${thresholds.soil_moisture.min}%). Segera periksa media tanam dan lakukan penyiraman manual di lapangan.`,
       };
     }
     return {
@@ -114,16 +115,17 @@ export function generateRuleBasedReply(question, state) {
     };
   }
 
-  // Intent 1B: Pertanyaan Kebutuhan Penyiraman / Pompa (Figma 2:18030)
+  // Intent 1B: Pertanyaan Kebutuhan Penyiraman / Pompa
   if (/(siram|pompa|irigasi|air|kering|basah)/.test(q)) {
-    if (actuator.safety_lock) {
+    const hasPump = HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP;
+    if (hasPump && actuator.safety_lock) {
       return {
         title: `Pompa sedang terkunci (Safety Lock) dengan kelembapan tanah ${Math.round(moist)}%.`,
         body: `Alasan: batas durasi maksimum 180 detik telah tercapai. Tunggu masa cooldown selesai sebelum mengirim perintah penyiraman baru.`,
       };
     }
 
-    if (actuator.irrigation_pump) {
+    if (hasPump && actuator.irrigation_pump) {
       const rem = Number(actuator.remaining_seconds) || 0;
       return {
         title: `Penyiraman sedang berlangsung${rem > 0 ? ` (sisa ${formatDuration(rem)})` : ""} dengan kelembapan tanah ${Math.round(moist)}%.`,
@@ -133,8 +135,13 @@ export function generateRuleBasedReply(question, state) {
 
     if (evalMoist.level === STATUS_LEVELS.CRITICAL && evalMoist.direction === "low") {
       return {
-        title: `Disarankan memeriksa media tanam dan menyiram 2 menit melalui menu Kontrol Irigasi.`,
+        title: hasPump
+          ? `Disarankan memeriksa media tanam dan menyiram 2 menit melalui menu Kontrol Irigasi.`
+          : `Disarankan segera melakukan penyiraman manual di lapangan (kelembapan tanah ${Math.round(moist)}%).`,
         body: `Alasan: kelembapan tanah ${Math.round(moist)}% berada di bawah batas aman ${thresholds.soil_moisture.min}%. ${trendSentence}`,
+        actionNote: hasPump
+          ? undefined
+          : "Pompa irigasi belum terpasang (Mode Monitoring 3 Sensor); lakukan penyiraman secara manual.",
       };
     }
 
@@ -148,6 +155,9 @@ export function generateRuleBasedReply(question, state) {
     return {
       title: `Belum ada dasar kuat untuk langsung menyiram. Periksa kembali pukul ${nextCheckStr} dan amati kondisi fisik tanah.`,
       body: `Alasan: kelembapan ${Math.round(moist)}% perlu dibandingkan dengan fase tanaman, media tanam, dan ambang yang telah divalidasi (${thresholds.soil_moisture.min}–${thresholds.soil_moisture.max}%).`,
+      actionNote: hasPump
+        ? undefined
+        : "Mode Monitoring aktif (pompa belum terpasang). Penyiraman dilakukan manual sesuai kondisi lapangan.",
     };
   }
 
@@ -161,22 +171,26 @@ export function generateRuleBasedReply(question, state) {
       return {
         title: `Nutrisi air (TDS) dalam rentang normal`,
         body: `Sensor DFRobot SEN0244 mencatat TDS ${Math.round(tds)} ppm (EC ${ec?.toFixed(2) ?? "—"} mS/cm), sesuai target ${thresholds.tds.min}–${thresholds.tds.max} ppm.${phNote}`,
-        actionNote: "Pompa/katup nutrisi belum terpasang; pertahankan dosis pemupukan manual saat ini.",
+        actionNote: HARDWARE_CAPABILITIES.HAS_NUTRITION_VALVE
+          ? "Relay 2 (Pompa nutrisi · GPIO 27) siap digunakan jika diperlukan melalui menu Kontrol."
+          : "Pompa/katup nutrisi belum terpasang; pertahankan dosis pemupukan manual saat ini.",
       };
     }
 
     if (evalTds.direction === "low") {
       return {
         title: `Kadar nutrisi (TDS) di bawah target (${evalTds.label})`,
-        body: `TDS terukur ${Math.round(tds)} ppm (EC ${ec?.toFixed(2) ?? "—"} mS/cm), lebih rendah dari batas minimal ${thresholds.tds.min} ppm. Tanaman cabai mungkin membutuhkan tambahan larutan nutrisi AB Mix/pupuk cair secara bertahap.${phNote}`,
-        actionNote: "Katup nutrisi otomatis belum terpasang; lakukan penyesuaian dosis secara manual.",
+        body: `TDS terukur ${Math.round(tds)} ppm (EC ${ec?.toFixed(2) ?? "—"} mS/cm), lebih rendah dari batas minimal ${thresholds.tds.min} ppm. Tanaman cabai mungkin membutuhkan tambahan larutan nutrisi secara bertahap.${phNote}`,
+        actionNote: HARDWARE_CAPABILITIES.HAS_NUTRITION_VALVE
+          ? "Pertimbangkan menjalankan Relay 2 (Pompa nutrisi · GPIO 27) 15–30 detik melalui menu Kontrol."
+          : "Katup nutrisi otomatis belum terpasang; lakukan penyesuaian dosis secara manual.",
       };
     }
 
     return {
       title: `Kadar nutrisi (TDS) terlalu pekat (${evalTds.label})`,
       body: `TDS terukur ${Math.round(tds)} ppm (EC ${ec?.toFixed(2) ?? "—"} mS/cm), melebihi batas maksimal ${thresholds.tds.max} ppm (kapasitas sensor SEN0244 0–1000 ppm). Pertimbangkan pengenceran larutan dengan air baku agar akar cabai tidak stres osmotik.${phNote}`,
-      actionNote: "Katup nutrisi otomatis belum terpasang; koreksi kepekatan larutan secara manual.",
+      actionNote: "Tunda pemberian nutrisi (Relay 2 tetap OFF) dan koreksi kepekatan larutan.",
     };
   }
 
@@ -195,17 +209,21 @@ export function generateRuleBasedReply(question, state) {
     };
   }
 
-  // Intent 4: Status Perangkat / ESP32 / Mode / Safety Lock
+  // Intent 4: Status Perangkat / ESP32 / Mode / Sensor
   if (/(esp32|perangkat|device|online|offline|koneksi|mode|safety|lock|sensor)/.test(q)) {
+    const hasPump = HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP;
     const modeLabel = (actuator.active_mode || state.controls?.mode || "AUTO") === "AUTO" ? "Otomatis" : "Manual";
     return {
       title: `Status ESP32-01: ${state.isOnline ? "Online" : "Offline"}`,
-      body: `Perangkat saat ini ${state.isOnline ? "terhubung stabil (sinkron tiap 5 detik)" : "OFFLINE (> 30 detik tanpa heartbeat)"}. Mode aktif: ${modeLabel}. Status pompa: ${actuator.irrigation_pump ? "ON" : "OFF"}. Safety Lock: ${actuator.safety_lock ? "AKTIF" : "Tidak aktif"}.`,
-      actionNote: "Sensor terpasang: DHT22, Soil Moisture, dan DFRobot SEN0244 (TDS).",
+      body: hasPump
+        ? `Perangkat saat ini ${state.isOnline ? "terhubung stabil (sinkron tiap 5 detik)" : "OFFLINE (> 30 detik tanpa heartbeat)"}. Mode aktif: ${modeLabel}. Relay 1 (Pompa air): ${actuator.irrigation_pump ? "ON" : "OFF"} · Relay 2 (Nutrisi): ${actuator.nutrition_pump ? "ON" : "OFF"}. Safety Lock: ${actuator.safety_lock ? "AKTIF" : "Tidak aktif"}.`
+        : `Perangkat saat ini ${state.isOnline ? "terhubung stabil (sinkron tiap 5 detik)" : "OFFLINE (> 30 detik tanpa heartbeat)"}. Sistem berjalan dalam Mode Monitoring-Only (tanpa aktuator pompa irigasi maupun nutrisi).`,
+      actionNote: "Pin ESP32: DHT22 (GPIO 4), Soil Moisture (GPIO 34), TDS SEN0244 (GPIO 35), Relay 1 (GPIO 26), Relay 2 (GPIO 27).",
     };
   }
 
-  // Intent 5 (Default / Ringkasan Perkebunan Hari Ini — Figma 2:18091)
+  // Intent 5 (Default / Ringkasan Perkebunan Hari Ini)
+  const hasPump = HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP;
   const modeLabel =
     (actuator.active_mode || state.controls?.mode || "AUTO") === "AUTO" ? "otomatis" : "manual";
   const flagged = SENSOR_KEYS.filter(
@@ -213,11 +231,13 @@ export function generateRuleBasedReply(question, state) {
   ).map((k) => `${SENSOR_META[k].label.toLowerCase()} (${formatSensorValue(k, sensors[k])} ${SENSOR_META[k].unit})`);
 
   return {
-    title: `Sensor mencatat suhu ${formatSensorValue("temperature", temp)}°C, udara ${Math.round(hum)}%, tanah ${Math.round(moist)}%, dan TDS ${Math.round(tds)} ppm. ESP32 ${state.isOnline ? "online" : "offline"}; pompa ${actuator.irrigation_pump ? "ON" : "OFF"} dengan mode ${modeLabel}.`,
+    title: hasPump
+      ? `Sensor mencatat suhu ${formatSensorValue("temperature", temp)}°C, udara ${Math.round(hum)}%, tanah ${Math.round(moist)}%, dan TDS ${Math.round(tds)} ppm. ESP32 ${state.isOnline ? "online" : "offline"}; Relay 1 (air) ${actuator.irrigation_pump ? "ON" : "OFF"}, Relay 2 (nutrisi) ${actuator.nutrition_pump ? "ON" : "OFF"} (${modeLabel}).`
+      : `Sensor mencatat suhu ${formatSensorValue("temperature", temp)}°C, udara ${Math.round(hum)}%, tanah ${Math.round(moist)}%, dan TDS ${Math.round(tds)} ppm. ESP32 ${state.isOnline ? "online" : "offline"} (Mode Monitoring 3 Sensor).`,
     body:
       flagged.length > 0
-        ? `Fokus hari ini: pantau ${flagged.join(", ")}. Dosis nutrisi otomatis belum dapat dijalankan karena perangkat pompa nutrisi belum terpasang.`
-        : `Fokus hari ini: pantau tren kelembapan tanah. Dosis nutrisi otomatis belum dapat dijalankan karena perangkat pompa nutrisi belum terpasang.`,
+        ? `Fokus hari ini: pantau ${flagged.join(", ")}. Verifikasi kondisi lapangan sebelum menjalankan kontrol Relay 1 / Relay 2.`
+        : `Fokus hari ini: seluruh parameter terpantau baik. Pertahankan jadwal pemantauan dan irigasi.`,
   };
 }
 
@@ -384,13 +404,19 @@ function renderTemplate(container) {
               </p>
             </div>
             <div class="pt-2 flex items-center justify-between gap-2 flex-wrap">
-              <span class="text-[11px] text-forest">Tidak mengaktifkan pompa secara otomatis.</span>
+              <span class="text-[11px] text-forest">
+                ${
+                  HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP
+                    ? "Tidak mengaktifkan pompa secara otomatis."
+                    : "Pompa belum terpasang · panduan penyiraman manual."
+                }
+              </span>
               <button
                 type="button"
                 id="ai-goto-controls-btn"
                 class="text-[11px] font-semibold text-forest hover:text-dark-green bg-transparent border-0 p-0 cursor-pointer"
               >
-                Buka Kontrol &rarr;
+                ${HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP ? "Buka Kontrol &rarr;" : "Lihat Monitoring &rarr;"}
               </button>
             </div>
           </article>
@@ -500,7 +526,9 @@ function updateAiCardsUI(state) {
   const isAgenticBackend = Boolean(remoteAi && remoteAi.source && remoteAi.source !== "RULE_BASED");
   const modeBadgeText = rootEl.querySelector("#ai-mode-badge-text");
   if (modeBadgeText) {
-    modeBadgeText.textContent = isAgenticBackend ? "Agentic AI · Live" : "Agentic AI";
+    modeBadgeText.textContent = isAgenticBackend
+      ? "Agentic AI · Live"
+      : "Agentic AI · Tahap Pengembangan";
   }
 
   // Pill waktu & Strip Sensor Aktual
@@ -569,7 +597,9 @@ function updateAiCardsUI(state) {
       const moistEval = state.evaluation.results.soil_moisture;
       const nextTime = formatHourMinuteWIB(getEstimatedServerNow() + 30 * 60 * 1000);
       if (moistEval.level === STATUS_LEVELS.CRITICAL && moistEval.direction === "low") {
-        waterHeadline.textContent = "Pertimbangkan siram 2 menit";
+        waterHeadline.textContent = HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP
+          ? "Pertimbangkan siram 2 menit"
+          : "Siram manual di lapangan";
       } else if (moistEval.level === STATUS_LEVELS.WARNING && moistEval.direction === "low") {
         waterHeadline.textContent = `Periksa kembali pukul ${nextTime}`;
       } else if (moistEval.direction === "high") {
@@ -633,9 +663,9 @@ export function mount(container, { navigateTo }) {
     renderMessages();
   });
 
-  // Link ke Kontrol
+  // Link ke Monitoring (Mode Monitoring-Only) atau Kontrol
   rootEl.querySelector("#ai-goto-controls-btn")?.addEventListener("click", () => {
-    navigateTo("controls");
+    navigateTo(HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP ? "controls" : "monitoring");
   });
 
   updateAiCardsUI(getState());

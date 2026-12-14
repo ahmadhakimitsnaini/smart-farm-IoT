@@ -17,6 +17,7 @@ import {
 } from "../firebase-config.js";
 import {
   GUARDRAILS,
+  HARDWARE_CAPABILITIES,
   formatSensorValue,
   tdsToEc,
 } from "../config-thresholds.js";
@@ -45,6 +46,7 @@ import {
 let rootEl = null;
 let unsubscribeStore = null;
 let selectedDurationSec = GUARDRAILS.DEFAULT_MANUAL_DURATION_SECONDS;
+let selectedNutritionDurationSec = GUARDRAILS.DEFAULT_NUTRITION_DURATION_SECONDS;
 let activePendingModal = null;
 
 /**
@@ -102,13 +104,172 @@ function getActorEmail(state) {
   return state.user?.email || state.userProfile?.email || "pengelola@smartfarming.local";
 }
 
-function renderTemplate(container) {
+function renderMonitoringOnlyTemplate(container) {
   container.innerHTML = `
     <div class="space-y-6">
       <!-- Header -->
       <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <p class="sf-eyebrow m-0">DEVICE CONTROL</p>
+          <h1 class="text-2xl sm:text-[28px] font-bold text-dark-green tracking-tight mt-1.5 mb-1">
+            Kontrol Irigasi &amp; Nutrisi
+          </h1>
+          <p class="text-sm text-sf-secondary m-0">
+            Sistem berjalan dalam mode monitoring 3 sensor (tanpa aktuator terpasang).
+          </p>
+        </div>
+        <button
+          type="button"
+          id="ctrl-online-pill"
+          class="sf-badge sf-badge-muted self-start sm:self-auto border-0 cursor-default"
+          title="Status koneksi perangkat ESP32"
+        >
+          <span id="ctrl-online-dot" class="sf-dot sf-dot-offline"></span>
+          <span id="ctrl-online-text">Memeriksa perangkat...</span>
+        </button>
+      </div>
+
+      <!-- Info Banner Mode Monitoring-Only -->
+      <section class="sf-card-soft px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="space-y-1">
+          <h2 class="text-[15px] font-semibold text-forest m-0">Mode Monitoring Aktif (3 Sensor Fisik)</h2>
+          <p class="text-xs text-forest/90 m-0 leading-relaxed">
+            Perangkat ESP32-01 saat ini memantau <strong>Soil Moisture</strong>, <strong>TDS Meter (DFRobot SEN0244)</strong>, dan <strong>DHT22</strong> secara real-time. Kontrol pompa &amp; nutrisi akan aktif setelah relay/aktuator dihubungkan.
+          </p>
+        </div>
+        <button
+          type="button"
+          id="ctrl-goto-monitoring-btn"
+          class="sf-btn sf-btn-primary shrink-0 px-5 h-10 text-xs rounded-[10px]"
+        >
+          Lihat Monitoring &rarr;
+        </button>
+      </section>
+
+      <!-- Grid 2 Kartu Placeholder Aktuator + Pembacaan Sensor Terkait -->
+      <section class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Kartu 1: Pompa Air (Belum Terpasang) -->
+        <article class="sf-card p-6 flex flex-col justify-between gap-5 min-h-[320px]">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="text-lg font-semibold text-dark-green m-0">Pompa air</h2>
+            <span class="sf-badge bg-off-white text-sf-secondary font-medium">Belum tersedia</span>
+          </div>
+
+          <div class="space-y-2.5 py-2">
+            <h3 class="text-[22px] font-semibold text-dark-green m-0 tracking-tight">
+              Perangkat belum terpasang
+            </h3>
+            <p class="text-[13px] text-sf-secondary m-0 leading-relaxed max-w-md">
+              Hubungkan modul relay &amp; pompa irigasi ke ESP32-01 untuk mengaktifkan kontrol penyiraman jarak jauh maupun otomatis.
+            </p>
+            <p id="ctrl-soil-summary" class="hidden text-xs text-forest font-medium pt-1 m-0 sf-tabular"></p>
+          </div>
+
+          <div class="space-y-4">
+            <button
+              type="button"
+              disabled
+              class="sf-btn sf-btn-primary w-full h-11 rounded-[10px] text-[13px]"
+            >
+              Pompa air tidak tersedia
+            </button>
+            <p class="text-[11px] text-sf-secondary m-0">
+              Gunakan data kelembapan tanah &amp; AI Assistant sebagai panduan penyiraman manual di lapangan.
+            </p>
+          </div>
+        </article>
+
+        <!-- Kartu 2: Pemberian Nutrisi (Belum Terpasang) -->
+        <article class="sf-card p-6 flex flex-col justify-between gap-5 min-h-[320px]">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="text-lg font-semibold text-dark-green m-0">Pemberian nutrisi</h2>
+            <span class="sf-badge bg-off-white text-sf-secondary font-medium">Belum tersedia</span>
+          </div>
+
+          <div class="space-y-2.5 py-2">
+            <h3 class="text-[22px] font-semibold text-dark-green m-0 tracking-tight">
+              Perangkat belum terpasang
+            </h3>
+            <p class="text-[13px] text-sf-secondary m-0 leading-relaxed max-w-md">
+              Hubungkan pompa nutrisi untuk mengaktifkan kontrol dosis otomatis. Sensor TDS SEN0244 tetap aktif memantau kepekatan larutan.
+            </p>
+            <p id="ctrl-tds-summary" class="hidden text-xs text-forest font-medium pt-1 m-0 sf-tabular"></p>
+          </div>
+
+          <div class="space-y-4">
+            <button
+              type="button"
+              disabled
+              class="sf-btn sf-btn-primary w-full h-11 rounded-[10px] text-[13px]"
+            >
+              Nutrisi tidak tersedia
+            </button>
+            <p class="text-[11px] text-sf-secondary m-0">
+              AI tidak menentukan dosis tanpa data pendukung.
+            </p>
+          </div>
+        </article>
+      </section>
+
+      <p id="ctrl-page-footer" class="text-[10px] text-sf-secondary m-0">
+        Mode Monitoring-Only (Skenario B) &middot; 3 sensor aktif: DHT22, Soil Moisture, dan DFRobot SEN0244 (TDS).
+      </p>
+    </div>
+  `;
+}
+
+function updateMonitoringOnlyUI(state) {
+  if (!rootEl) return;
+  const isOnline = Boolean(state.isOnline);
+
+  const onlinePill = rootEl.querySelector("#ctrl-online-pill");
+  const onlineDot = rootEl.querySelector("#ctrl-online-dot");
+  const onlineText = rootEl.querySelector("#ctrl-online-text");
+  if (onlinePill && onlineDot && onlineText) {
+    const demoCursor = isDemoMode() ? "cursor-pointer hover:opacity-90" : "cursor-default";
+    onlinePill.className = `sf-badge ${isOnline ? "sf-badge-normal" : "sf-badge-critical"} self-start sm:self-auto border-0 ${demoCursor}`;
+    onlineDot.className = `sf-dot ${isOnline ? "sf-dot-online" : "sf-dot-offline"}`;
+    onlineText.textContent = isOnline ? "ESP32 Online" : "ESP32 Offline";
+    if (isDemoMode()) {
+      onlinePill.title = "Klik untuk simulasi ESP32 Online / Offline";
+    }
+  }
+
+  const soilSummary = rootEl.querySelector("#ctrl-soil-summary");
+  if (soilSummary) {
+    if (state.sensors) {
+      const soilText = formatSensorValue("soil_moisture", state.sensors.soil_moisture);
+      const soilEval = state.evaluation?.results?.soil_moisture;
+      soilSummary.textContent = `Sensor Kelembapan Tanah aktif: ${soilText}%${soilEval?.label ? ` (${soilEval.label})` : ""}`;
+      soilSummary.classList.remove("hidden");
+    } else {
+      soilSummary.classList.add("hidden");
+    }
+  }
+
+  const tdsSummary = rootEl.querySelector("#ctrl-tds-summary");
+  if (tdsSummary) {
+    if (state.sensors) {
+      const tdsText = formatSensorValue("tds", state.sensors.tds);
+      const ecVal = tdsToEc(Number(state.sensors.tds));
+      tdsSummary.textContent = `Sensor TDS aktif: ${tdsText} ppm${ecVal !== null ? ` · EC ${ecVal.toFixed(2)} mS/cm` : ""}`;
+      tdsSummary.classList.remove("hidden");
+    } else {
+      tdsSummary.classList.add("hidden");
+    }
+  }
+}
+
+function renderTemplate(container) {
+  container.innerHTML = `
+    <div class="space-y-6">
+      <!-- Header -->
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <p class="sf-eyebrow m-0">DEVICE CONTROL</p>
+            <span class="sf-badge sf-badge-warning !text-[10px] !py-0.5 !px-2.5">Dalam Tahap Pengembangan</span>
+          </div>
           <h1 class="text-2xl sm:text-[28px] font-bold text-dark-green tracking-tight mt-1.5 mb-1">
             Kontrol Irigasi &amp; Nutrisi
           </h1>
@@ -125,6 +286,15 @@ function renderTemplate(container) {
           <span id="ctrl-online-dot" class="sf-dot sf-dot-offline"></span>
           <span id="ctrl-online-text">Memeriksa perangkat...</span>
         </button>
+      </div>
+
+      <!-- Info Tahap Pengembangan (Prototype Hardware 3 Sensor tanpa Relay Fisik) -->
+      <div class="rounded-2xl px-5 py-3.5 border flex items-start gap-3 bg-sf-warning border-[#F5DFB0] text-sf-warning-text" role="status">
+        <span class="mt-0.5 shrink-0">${ICONS.alert}</span>
+        <div class="text-xs sm:text-sm leading-relaxed">
+          <strong class="font-semibold block">Fitur Kontrol Aktuator — Dalam Tahap Pengembangan</strong>
+          <span>Prototype hardware saat ini menggunakan 3 sensor monitoring (TDS GPIO 35, Soil Moisture GPIO 34, DHT22 GPIO 4) tanpa modul relay/pompa fisik. Antarmuka kontrol tetap tersedia untuk simulasi &amp; persiapan integrasi aktuator berikutnya.</span>
+        </div>
       </div>
 
       <!-- Alert Banner (Safety Lock / Offline — tampil hanya saat Safety Lock agar state offline tetap bersih sesuai Figma) -->
@@ -169,7 +339,10 @@ function renderTemplate(container) {
         <!-- Kartu 1: Pompa Air (Aktif) -->
         <article class="sf-card p-6 flex flex-col justify-between gap-5 min-h-[348px]">
           <div class="flex items-center justify-between gap-3">
-            <h2 class="text-lg font-semibold text-dark-green m-0">Pompa air</h2>
+            <div>
+              <h2 class="text-lg font-semibold text-dark-green m-0">Pompa air</h2>
+              <p class="text-[11px] text-sf-warning-text m-0 mt-0.5">Relay 1 &middot; Dalam tahap pengembangan</p>
+            </div>
             <span id="ctrl-pump-confirm-badge" class="sf-badge sf-badge-muted">Menunggu</span>
           </div>
 
@@ -228,33 +401,65 @@ function renderTemplate(container) {
           </div>
         </article>
 
-        <!-- Kartu 2: Pemberian Nutrisi (Placeholder Fase 1 sesuai Figma) -->
+        <!-- Kartu 2: Pemberian Nutrisi (Relay 2 — GPIO 27) -->
         <article class="sf-card p-6 flex flex-col justify-between gap-5 min-h-[348px]">
           <div class="flex items-center justify-between gap-3">
-            <h2 class="text-lg font-semibold text-dark-green m-0">Pemberian nutrisi</h2>
-            <span class="sf-badge bg-off-white text-sf-secondary font-medium">Belum tersedia</span>
+            <div>
+              <h2 class="text-lg font-semibold text-dark-green m-0">Pemberian nutrisi</h2>
+              <p class="text-[11px] text-sf-warning-text m-0 mt-0.5">Relay 2 &middot; Dalam tahap pengembangan</p>
+            </div>
+            <span id="ctrl-nutr-confirm-badge" class="sf-badge sf-badge-muted">Menunggu</span>
           </div>
 
-          <div class="space-y-2.5 py-2">
-            <h3 class="text-[22px] font-semibold text-dark-green m-0 tracking-tight">
-              Perangkat belum terpasang
-            </h3>
-            <p class="text-[13px] text-sf-secondary m-0 leading-relaxed max-w-md">
-              Hubungkan pompa nutrisi dan sensor pendukung untuk mengaktifkan kontrol dosis yang aman.
-            </p>
-            <p id="ctrl-tds-summary" class="hidden text-xs text-forest font-medium pt-1 m-0 sf-tabular"></p>
+          <div class="flex items-center gap-6 py-2">
+            <div class="w-16 h-16 rounded-2xl bg-light-green text-forest flex items-center justify-center shrink-0">
+              ${FIGMA_ICONS.sensorFlask}
+            </div>
+            <div>
+              <div id="ctrl-nutr-state-text" class="text-[40px] leading-tight font-semibold text-dark-green tracking-tight sf-tabular">
+                OFF
+              </div>
+              <p id="ctrl-nutr-state-sub" class="text-xs text-sf-secondary mt-1 mb-0">
+                Pompa nutrisi sedang tidak beroperasi
+              </p>
+              <p id="ctrl-tds-summary" class="hidden text-[11px] text-forest font-medium mt-1 mb-0 sf-tabular"></p>
+            </div>
           </div>
 
           <div class="space-y-4">
-            <button
-              type="button"
-              disabled
-              class="sf-btn sf-btn-primary w-full h-11 rounded-[10px] text-[13px]"
-            >
-              Nutrisi tidak tersedia
-            </button>
-            <p class="text-[11px] text-sf-secondary m-0">
-              AI tidak menentukan dosis tanpa data pendukung.
+            <div class="flex items-center justify-between gap-3">
+              <label for="ctrl-nutr-duration-select" class="text-xs text-sf-secondary font-normal">
+                Durasi dosis nutrisi (maks 60 dtk)
+              </label>
+              <select
+                id="ctrl-nutr-duration-select"
+                class="sf-select !w-auto !rounded-[13px] !border-transparent !bg-off-white text-[11px] py-1.5 pl-3 pr-7 font-medium text-dark-green"
+              >
+                <option value="15">15 detik</option>
+                <option value="30" selected>30 detik</option>
+                <option value="60">60 detik</option>
+              </select>
+            </div>
+
+            <div class="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                id="ctrl-nutr-action-btn"
+                class="sf-btn sf-btn-primary w-full h-11 rounded-[10px] text-[13px]"
+              >
+                Beri nutrisi 30 dtk
+              </button>
+              <button
+                type="button"
+                id="ctrl-nutr-stop-btn"
+                class="hidden sf-btn sf-btn-primary w-full h-11 rounded-[10px] text-[13px]"
+              >
+                Hentikan nutrisi
+              </button>
+            </div>
+
+            <p id="ctrl-nutr-footnote" class="text-[11px] text-sf-secondary m-0">
+              Perintah sekali jalan via Relay 2 (GPIO 27). Pantau nilai TDS SEN0244 sebelum pemberian dosis.
             </p>
           </div>
         </article>
@@ -393,10 +598,14 @@ function updateActivityTable(logs) {
 
   tbody.innerHTML = recent
     .map((item) => {
-      const actionText =
-        item.action === "ON"
-          ? `Penyiraman${item.duration_seconds ? ` · ${formatDuration(item.duration_seconds)}` : ""}`
-          : "Pompa dimatikan";
+      const isNutr = item.actuator === "nutrition_pump";
+      const actionText = isNutr
+        ? item.action === "ON"
+          ? `Nutrisi (Relay 2)${item.duration_seconds ? ` · ${formatDuration(item.duration_seconds)}` : ""}`
+          : "Pompa nutrisi dimatikan"
+        : item.action === "ON"
+          ? `Penyiraman (Relay 1)${item.duration_seconds ? ` · ${formatDuration(item.duration_seconds)}` : ""}`
+          : "Pompa air dimatikan";
       const modeText =
         item.trigger === "AUTO"
           ? "Otomatis"
@@ -444,7 +653,7 @@ function updateControlsUI(state) {
   const onlineText = rootEl.querySelector("#ctrl-online-text");
   if (onlinePill && onlineDot && onlineText) {
     const demoCursor = isDemoMode() ? "cursor-pointer hover:opacity-90" : "cursor-default";
-    onlinePill.className = `sf-badge ${isOnline ? "sf-badge-normal" : "sf-badge-normal"} self-start sm:self-auto border-0 ${demoCursor}`;
+    onlinePill.className = `sf-badge ${isOnline ? "sf-badge-normal" : "sf-badge-critical"} self-start sm:self-auto border-0 ${demoCursor}`;
     onlineDot.className = `sf-dot ${isOnline ? "sf-dot-online" : "sf-dot-offline"}`;
     onlineText.textContent = isOnline ? "ESP32 Online" : "ESP32 Offline";
     if (isDemoMode()) {
@@ -588,13 +797,96 @@ function updateControlsUI(state) {
     }
   }
 
-  // Ringkasan TDS opsional (hanya tampil halus di live mode jika tersedia)
+  // Kartu 2: Pemberian Nutrisi (Relay 2 — GPIO 27)
+  const nutrOn = Boolean(actuator.nutrition_pump);
+  const nutrConfirmBadge = rootEl.querySelector("#ctrl-nutr-confirm-badge");
+  const nutrStateText = rootEl.querySelector("#ctrl-nutr-state-text");
+  const nutrStateSub = rootEl.querySelector("#ctrl-nutr-state-sub");
+  const nutrDurationSelect = rootEl.querySelector("#ctrl-nutr-duration-select");
+  const nutrActionBtn = rootEl.querySelector("#ctrl-nutr-action-btn");
+  const nutrStopBtn = rootEl.querySelector("#ctrl-nutr-stop-btn");
+  const nutrFootnoteEl = rootEl.querySelector("#ctrl-nutr-footnote");
+
+  if (nutrConfirmBadge) {
+    if (isPending && (shadowState.type === "NUTR_ON" || shadowState.type === "NUTR_OFF")) {
+      nutrConfirmBadge.className = "sf-badge sf-badge-warning";
+      nutrConfirmBadge.textContent = "Menunggu ESP32...";
+    } else if (safetyLocked) {
+      nutrConfirmBadge.className = "sf-badge sf-badge-critical";
+      nutrConfirmBadge.textContent = "Safety Lock";
+    } else if (!isOnline) {
+      nutrConfirmBadge.className = "sf-badge sf-badge-muted";
+      nutrConfirmBadge.textContent = "Status terakhir";
+    } else {
+      nutrConfirmBadge.className = "sf-badge sf-badge-normal";
+      nutrConfirmBadge.textContent = "Terkonfirmasi";
+    }
+  }
+
+  if (nutrStateText) nutrStateText.textContent = nutrOn ? "ON" : "OFF";
+  if (nutrStateSub) {
+    if (safetyLocked) {
+      nutrStateSub.textContent = "Pompa terkunci sementara (Safety Lock)";
+    } else if (nutrOn) {
+      const rem = Number(actuator.nutrition_remaining_seconds) || 0;
+      nutrStateSub.textContent =
+        rem > 0
+          ? `Memberi nutrisi · balasan ESP32 diterima (sisa ${formatDuration(rem)})`
+          : "Memberi nutrisi · balasan ESP32 diterima";
+    } else {
+      nutrStateSub.textContent = "Pompa nutrisi sedang tidak beroperasi";
+    }
+  }
+
+  if (nutrDurationSelect) {
+    nutrDurationSelect.disabled = !isOnline || isPending || nutrOn || safetyLocked;
+  }
+
+  if (nutrActionBtn && nutrStopBtn) {
+    const nutrDurLabel = formatDuration(selectedNutritionDurationSec);
+    if (!isOnline) {
+      nutrStopBtn.classList.add("hidden");
+      nutrActionBtn.classList.remove("hidden");
+      nutrActionBtn.disabled = true;
+      nutrActionBtn.textContent = "Kontrol dinonaktifkan";
+    } else if (nutrOn) {
+      nutrActionBtn.classList.add("hidden");
+      nutrStopBtn.classList.remove("hidden");
+      nutrStopBtn.disabled = isPending;
+      nutrStopBtn.innerHTML =
+        isPending && shadowState.type === "NUTR_OFF"
+          ? `<span class="sf-spinner" aria-hidden="true"></span><span>Menunggu konfirmasi perangkat...</span>`
+          : "Hentikan nutrisi";
+    } else {
+      nutrStopBtn.classList.add("hidden");
+      nutrActionBtn.classList.remove("hidden");
+      nutrActionBtn.disabled = safetyLocked || isPending;
+      nutrActionBtn.innerHTML =
+        isPending && shadowState.type === "NUTR_ON"
+          ? `<span class="sf-spinner" aria-hidden="true"></span><span>Menunggu konfirmasi perangkat...</span>`
+          : `Beri nutrisi ${escapeHtml(nutrDurLabel)}`;
+    }
+  }
+
+  if (nutrFootnoteEl) {
+    if (safetyLocked) {
+      nutrFootnoteEl.textContent =
+        "Safety Lock aktif — tombol nutrisi dinonaktifkan sampai cooldown 300 detik selesai.";
+    } else if (!isOnline) {
+      nutrFootnoteEl.textContent = `Offline: status terakhir ${nutrOn ? "ON" : "OFF"}, bukan status aktual.`;
+    } else {
+      nutrFootnoteEl.textContent =
+        "Perintah sekali jalan via Relay 2 (GPIO 27). Pantau nilai TDS SEN0244 sebelum pemberian dosis.";
+    }
+  }
+
+  // Ringkasan TDS terkini (DFRobot SEN0244 — GPIO 35)
   const tdsSummary = rootEl.querySelector("#ctrl-tds-summary");
   if (tdsSummary) {
-    if (!isDemoMode() && state.sensors) {
+    if (state.sensors) {
       const tdsText = formatSensorValue("tds", state.sensors.tds);
       const ecVal = tdsToEc(Number(state.sensors.tds));
-      tdsSummary.textContent = `Sensor TDS aktif: ${tdsText} ppm${ecVal !== null ? ` · EC ${ecVal.toFixed(2)} mS/cm` : ""}`;
+      tdsSummary.textContent = `TDS aktual: ${tdsText} ppm${ecVal !== null ? ` · EC ${ecVal.toFixed(2)} mS/cm` : ""}`;
       tdsSummary.classList.remove("hidden");
     } else {
       tdsSummary.classList.add("hidden");
@@ -631,7 +923,10 @@ async function checkPendingConfirmation(state) {
   closeActivePendingModal();
 
   // Cek jika perangkat menolak perintah ON karena safety_lock
-  if (completedCmd.type === "PUMP_ON" && actuator.safety_lock && !actuator.irrigation_pump) {
+  if (
+    (completedCmd.type === "PUMP_ON" && actuator.safety_lock && !actuator.irrigation_pump) ||
+    (completedCmd.type === "NUTR_ON" && actuator.safety_lock && !actuator.nutrition_pump)
+  ) {
     shadowState.phase = "error";
     shadowState.message =
       "Perintah ditolak ESP32 karena Safety Lock sedang aktif (masa cooldown berjalan).";
@@ -644,15 +939,25 @@ async function checkPendingConfirmation(state) {
   shadowState.commandId = null;
 
   if (completedCmd.type === "PUMP_ON") {
-    shadowState.message = `ESP32 mengonfirmasi penyiraman selama ${formatDuration(
+    shadowState.message = `ESP32 mengonfirmasi penyiraman (Relay 1) selama ${formatDuration(
       completedCmd.durationSeconds
     )}. Status pompa diperbarui ke ON.`;
-    showToast("Pompa berhasil dinyalakan dan dikonfirmasi ESP32.", "success");
-    await recordManualActivityLog(state, "ON", completedCmd.durationSeconds);
+    showToast("Pompa air (Relay 1) berhasil dinyalakan dan dikonfirmasi ESP32.", "success");
+    await recordManualActivityLog(state, "irrigation_pump", "ON", completedCmd.durationSeconds);
   } else if (completedCmd.type === "PUMP_OFF") {
-    shadowState.message = "ESP32 mengonfirmasi penghentian pompa. Status pompa diperbarui ke OFF.";
-    showToast("Pompa berhasil dihentikan (Stop Darurat terkonfirmasi).", "success");
-    await recordManualActivityLog(state, "OFF", 0);
+    shadowState.message = "ESP32 mengonfirmasi penghentian pompa air (Relay 1). Status diperbarui ke OFF.";
+    showToast("Pompa air berhasil dihentikan (Stop Darurat terkonfirmasi).", "success");
+    await recordManualActivityLog(state, "irrigation_pump", "OFF", 0);
+  } else if (completedCmd.type === "NUTR_ON") {
+    shadowState.message = `ESP32 mengonfirmasi pemberian nutrisi (Relay 2) selama ${formatDuration(
+      completedCmd.durationSeconds
+    )}. Status pompa nutrisi diperbarui ke ON.`;
+    showToast("Pompa nutrisi (Relay 2) berhasil dinyalakan dan dikonfirmasi ESP32.", "success");
+    await recordManualActivityLog(state, "nutrition_pump", "ON", completedCmd.durationSeconds);
+  } else if (completedCmd.type === "NUTR_OFF") {
+    shadowState.message = "ESP32 mengonfirmasi penghentian pompa nutrisi (Relay 2). Status diperbarui ke OFF.";
+    showToast("Pompa nutrisi berhasil dihentikan.", "success");
+    await recordManualActivityLog(state, "nutrition_pump", "OFF", 0);
   } else if (completedCmd.type === "MODE") {
     const label = completedCmd.expectedMode === "AUTO" ? "Otomatis" : "Manual";
     shadowState.message = `Mode sistem berhasil diubah ke ${label} dan dikonfirmasi ESP32.`;
@@ -662,11 +967,11 @@ async function checkPendingConfirmation(state) {
   updateControlsUI(state);
 }
 
-async function recordManualActivityLog(state, action, durationSeconds) {
+async function recordManualActivityLog(state, actuator, action, durationSeconds) {
   if (isDemoMode()) return;
   try {
     await push(ref(db, "activity_logs"), {
-      actuator: "irrigation_pump",
+      actuator,
       action,
       duration_seconds: durationSeconds,
       trigger: "MANUAL",
@@ -708,8 +1013,16 @@ async function dispatchControlCommand({ type, payload, expectedPump = null, expe
   clearPendingTimer();
   closeActivePendingModal();
   const commandId = generateCommandId();
-  const isPumpCommand = type === "PUMP_ON" || type === "PUMP_OFF";
-  const currentPumpStatus = state.actuatorStatus?.irrigation_pump ? "ON" : "OFF";
+  const isPumpCommand =
+    type === "PUMP_ON" || type === "PUMP_OFF" || type === "NUTR_ON" || type === "NUTR_OFF";
+  const currentPumpStatus =
+    type === "NUTR_ON" || type === "NUTR_OFF"
+      ? state.actuatorStatus?.nutrition_pump
+        ? "ON"
+        : "OFF"
+      : state.actuatorStatus?.irrigation_pump
+        ? "ON"
+        : "OFF";
 
   shadowState = {
     phase: "pending",
@@ -808,8 +1121,103 @@ async function handleWateringClick() {
     expectedPump: true,
     durationSeconds: durationSec,
     payload: {
+      target_actuator: "irrigation_pump",
       irrigation_pump: true,
       duration_seconds: durationSec,
+    },
+  });
+}
+
+async function handleNutritionClick() {
+  const state = getState();
+  if (!state.isOnline || state.actuatorStatus?.safety_lock || shadowState.phase === "pending") {
+    return;
+  }
+
+  const durationSec = Math.min(
+    GUARDRAILS.MAX_NUTRITION_RUN_TIME_SECONDS,
+    Math.max(GUARDRAILS.MIN_NUTRITION_DURATION_SECONDS, Number(selectedNutritionDurationSec) || 30)
+  );
+  const workspaceName = state.device?.name || WORKSPACE_NAME;
+
+  shadowState.phase = "confirming";
+  shadowState.message = "Menunggu konfirmasi Anda sebelum mengirim perintah nutrisi ke Relay 2 (GPIO 27).";
+  updateStepBarUI();
+
+  const confirmed = await showConfirmModal({
+    eyebrow: "PEMBERIAN NUTRISI",
+    title: "Jalankan pompa nutrisi?",
+    description: [
+      `Kirim perintah dosis nutrisi (Relay 2 · GPIO 27) selama ${formatDuration(durationSec)}`,
+      `ke ESP32-01 di ${workspaceName}.`,
+    ],
+    safetyNote: [
+      "Status tidak berubah sebelum balasan ESP32.",
+      isDemoMode()
+        ? "Ini simulasi UI, bukan perintah ke perangkat nyata."
+        : "Durasi dibatasi maks 60 detik oleh guardrail keselamatan.",
+    ],
+    confirmLabel: "Ya, beri nutrisi",
+    cancelLabel: "Batal",
+  });
+
+  if (!confirmed) {
+    resetShadowState();
+    updateControlsUI(getState());
+    return;
+  }
+
+  await dispatchControlCommand({
+    type: "NUTR_ON",
+    expectedPump: true,
+    durationSeconds: durationSec,
+    payload: {
+      target_actuator: "nutrition_pump",
+      nutrition_pump: true,
+      nutrition_duration_seconds: durationSec,
+    },
+  });
+}
+
+async function handleNutritionStop() {
+  const state = getState();
+  if (!state.isOnline || shadowState.phase === "pending") return;
+
+  shadowState.phase = "confirming";
+  shadowState.message = "Menunggu konfirmasi Anda sebelum menghentikan pompa nutrisi.";
+  updateStepBarUI();
+
+  const confirmed = await showConfirmModal({
+    eyebrow: "HENTIKAN NUTRISI",
+    title: "Hentikan pompa nutrisi?",
+    description: [
+      "Kirim perintah OFF ke Relay 2 (GPIO 27) pada ESP32-01.",
+      "Status tetap ON sampai balasan perangkat diterima.",
+    ],
+    safetyNote: [
+      "Status tidak berubah sebelum balasan ESP32.",
+      isDemoMode()
+        ? "Ini simulasi UI, bukan perintah ke perangkat nyata."
+        : "Perintah OFF dikirim ke Firebase RTDB sampai balasan diterima.",
+    ],
+    confirmLabel: "Ya, hentikan nutrisi",
+    cancelLabel: "Batal",
+  });
+
+  if (!confirmed) {
+    resetShadowState();
+    updateControlsUI(getState());
+    return;
+  }
+
+  await dispatchControlCommand({
+    type: "NUTR_OFF",
+    expectedPump: false,
+    durationSeconds: 0,
+    payload: {
+      target_actuator: "nutrition_pump",
+      nutrition_pump: false,
+      nutrition_duration_seconds: 0,
     },
   });
 }
@@ -850,6 +1258,7 @@ async function handleEmergencyStop() {
     expectedPump: false,
     durationSeconds: 0,
     payload: {
+      target_actuator: "irrigation_pump",
       irrigation_pump: false,
       duration_seconds: 0,
     },
@@ -864,7 +1273,7 @@ async function handleModeSwitch(nextMode) {
   await dispatchControlCommand({
     type: "MODE",
     expectedMode: nextMode,
-    payload: { mode: nextMode },
+    payload: { target_actuator: "mode", mode: nextMode },
   });
 }
 
@@ -874,6 +1283,25 @@ async function handleModeSwitch(nextMode) {
 export function mount(container, { navigateTo }) {
   rootEl = container;
   resetShadowState();
+
+  if (!HARDWARE_CAPABILITIES.HAS_IRRIGATION_PUMP) {
+    renderMonitoringOnlyTemplate(container);
+    rootEl.querySelector("#ctrl-online-pill")?.addEventListener("click", () => {
+      if (isDemoMode()) {
+        demoToggleOnline();
+      }
+    });
+    rootEl.querySelector("#ctrl-goto-monitoring-btn")?.addEventListener("click", () => {
+      navigateTo("monitoring");
+    });
+
+    updateMonitoringOnlyUI(getState());
+    unsubscribeStore = subscribe((nextState) => {
+      updateMonitoringOnlyUI(nextState);
+    });
+    return { unmount };
+  }
+
   renderTemplate(container);
 
   const durationSelect = rootEl.querySelector("#ctrl-duration-select");
@@ -885,6 +1313,16 @@ export function mount(container, { navigateTo }) {
     });
   }
 
+  const nutrDurationSelect = rootEl.querySelector("#ctrl-nutr-duration-select");
+  if (nutrDurationSelect) {
+    nutrDurationSelect.value = String(selectedNutritionDurationSec);
+    nutrDurationSelect.addEventListener("change", () => {
+      selectedNutritionDurationSec =
+        Number(nutrDurationSelect.value) || GUARDRAILS.DEFAULT_NUTRITION_DURATION_SECONDS;
+      updateControlsUI(getState());
+    });
+  }
+
   rootEl.querySelector("#ctrl-online-pill")?.addEventListener("click", () => {
     if (isDemoMode()) {
       demoToggleOnline();
@@ -892,6 +1330,8 @@ export function mount(container, { navigateTo }) {
   });
   rootEl.querySelector("#ctrl-pump-action-btn")?.addEventListener("click", handleWateringClick);
   rootEl.querySelector("#ctrl-pump-stop-btn")?.addEventListener("click", handleEmergencyStop);
+  rootEl.querySelector("#ctrl-nutr-action-btn")?.addEventListener("click", handleNutritionClick);
+  rootEl.querySelector("#ctrl-nutr-stop-btn")?.addEventListener("click", handleNutritionStop);
   rootEl.querySelector("#ctrl-mode-manual-btn")?.addEventListener("click", () => handleModeSwitch("MANUAL"));
   rootEl.querySelector("#ctrl-mode-auto-btn")?.addEventListener("click", () => handleModeSwitch("AUTO"));
   rootEl.querySelector("#ctrl-view-history-btn")?.addEventListener("click", () => navigateTo("history"));

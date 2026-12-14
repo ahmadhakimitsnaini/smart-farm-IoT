@@ -11,6 +11,29 @@
 
 export const SENSOR_KEYS = ["temperature", "humidity", "soil_moisture", "tds"];
 
+/**
+ * Kapabilitas Hardware Aktual (3 Sensor Fisik + 2 Relay Aktuator)
+ * 1. DHT22 (GPIO 4)          -> temperature (°C), humidity (%)
+ * 2. Soil Moisture (GPIO 34) -> soil_moisture (%)
+ * 3. TDS SEN0244 (GPIO 35)   -> tds (ppm) + ec (mS/cm)
+ * 4. Relay 1 (GPIO 26)       -> irrigation_pump (Pompa Irigasi)
+ * 5. Relay 2 (GPIO 27)       -> nutrition_pump (Pompa Nutrisi)
+ */
+export const HARDWARE_CAPABILITIES = {
+  SENSORS_INSTALLED: ["dht22", "soil_moisture", "sen0244_tds"],
+  ACTUATORS_INSTALLED: ["irrigation_pump", "nutrition_pump"],
+  HAS_IRRIGATION_PUMP: true,
+  HAS_NUTRITION_VALVE: true,
+  MONITORING_ONLY: false,
+  PIN_MAP: {
+    DHT22: "GPIO 4",
+    SOIL_MOISTURE: "GPIO 34",
+    TDS_SEN0244: "GPIO 35",
+    RELAY_1_PUMP: "GPIO 26",
+    RELAY_2_NUTRITION: "GPIO 27",
+  },
+};
+
 export const SENSOR_META = {
   temperature: {
     key: "temperature",
@@ -82,6 +105,10 @@ export const DEFAULT_THRESHOLDS = {
  */
 export const GUARDRAILS = {
   MAX_RUN_TIME_SECONDS: 180,
+  MAX_NUTRITION_RUN_TIME_SECONDS: 60,
+  MIN_NUTRITION_DURATION_SECONDS: 5,
+  DEFAULT_NUTRITION_DURATION_SECONDS: 30,
+  NUTRITION_DURATION_PRESETS_SECONDS: [15, 30, 60],
   COOLDOWN_SECONDS: 300,
   MIN_MANUAL_DURATION_SECONDS: 10,
   MAX_MANUAL_DURATION_SECONDS: 180,

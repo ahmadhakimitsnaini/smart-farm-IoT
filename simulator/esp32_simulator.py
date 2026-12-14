@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
 """
 ESP32 Smart Farming Simulator — Perkebunan Cabai (Kelompok 1, D3 TI PNM)
-Referensi: PRD v3.0 (Bagian 4, 6 SIM, 7.1 & 7.2)
-
-Mensimulasikan 3 modul sensor fisik (4 parameter):
-  1. DHT22           -> temperature (°C), humidity (%)
-  2. Soil Moisture   -> soil_moisture (%)
-  3. DFRobot SEN0244 -> tds (ppm, 0-1000) & ec = tds / 500 (mS/cm)
-dan 1 aktuator aktif:
-  - Pompa Irigasi (`irrigation_pump`) dengan Device Shadow (`controls` -> `actuator_status`),
-    perintah siram berdurasi (one-shot), Stop Darurat, mode AUTO histeresis,
-    Maximum Run-Time Safety Lock (180 dtk), dan Cooldown Period (300 dtk).
+Pemetaan Hardware Aktual (3 Sensor Fisik + 2 Relay Aktuator):
+  1. DHT22 (GPIO 4)          -> temperature (°C), humidity (%)
+  2. Soil Moisture (GPIO 34) -> soil_moisture (%)
+  3. TDS SEN0244 (GPIO 35)   -> tds (ppm, 0-1000) & ec = tds / 500 (mS/cm)
+  4. Relay 1 (GPIO 26)       -> irrigation_pump (Pompa Irigasi, maks 180 dtk)
+  5. Relay 2 (GPIO 27)       -> nutrition_pump (Pompa Nutrisi, maks 60 dtk)
 
 Penggunaan:
   python3 esp32_simulator.py
@@ -219,6 +215,7 @@ class FirebaseRestClient:
 @dataclass
 class GuardrailConfig:
     max_run_time_sec: int = 180
+    max_nutrition_run_time_sec: int = 60
     cooldown_sec: int = 300
     notif_cooldown_sec: int = 300
     auto_on_moisture: float = 35.0
@@ -253,16 +250,23 @@ class SmartFarmDeviceEngine:
     soil_moisture: float = 46.0
     tds: float = 620.0
 
-    # State aktuator & Device Shadow
+    # State aktuator & Device Shadow (Relay 1: Pompa Irigasi, Relay 2: Pompa Nutrisi)
     active_mode: str = "AUTO"
     pump_on: bool = False
     pump_started_at: Optional[float] = None
     pump_target_end_at: Optional[float] = None
     pump_trigger: str = "AUTO"
+    nutrition_on: bool = False
+    nutrition_started_at: Optional[float] = None
+    nutrition_target_end_at: Optional[float] = None
+    nutrition_trigger: str = "MANUAL"
     last_command_id: str = ""
     last_watering_at_ms: Optional[int] = None
     last_watering_duration: int = 0
     last_watering_mode: str = "AUTO"
+    last_nutrition_at_ms: Optional[int] = None
+    last_nutrition_duration: int = 0
+    last_nutrition_mode: str = "MANUAL"
     safety_lock: bool = False
     cooldown_until: float = 0.0
     last_notif_sent_at: Dict[str, float] = field(default_factory=dict)
@@ -288,14 +292,17 @@ class SmartFarmDeviceEngine:
         self.temperature = round(clamp(self.temperature + r.uniform(-0.4, 0.4), 20.0, 36.0), 1)
         self.humidity = round(clamp(self.humidity + r.uniform(-1.2, 1.2), 45.0, 90.0), 1)
 
-        # Soil Moisture: naik bertahap saat pompa ON, turun perlahan saat OFF
+        # Soil Moisture: naik bertahap saat Relay 1 (pompa air) ON, turun perlahan saat OFF
         if self.pump_on:
             self.soil_moisture = round(clamp(self.soil_moisture + r.uniform(2.5, 4.2), 10.0, 92.0), 1)
         else:
             self.soil_moisture = round(clamp(self.soil_moisture - r.uniform(0.2, 0.7), 15.0, 88.0), 1)
 
-        # DFRobot SEN0244 TDS (0-1000 ppm)
-        self.tds = round(clamp(self.tds + r.uniform(-12.0, 12.0), 100.0, 980.0))
+        # DFRobot SEN0244 TDS (0-1000 ppm): naik bertahap saat Relay 2 (pompa nutrisi) ON
+        if self.nutrition_on:
+            self.tds = round(clamp(self.tds + r.uniform(18.0, 35.0), 100.0, 980.0))
+        else:
+            self.tds = round(clamp(self.tds + r.uniform(-12.0, 12.0), 100.0, 980.0))
 
         # Override anomali bila flag --anomaly aktif
         if self.anomaly == "dry":
@@ -363,6 +370,34 @@ class SmartFarmDeviceEngine:
                 )
             )
 
+    def _stop_nutrition_pump(self, now_sec: float, trigger: str, events: List[SimulatorEvent]) -> None:
+        if not self.nutrition_on:
+            return
+        elapsed = int(max(1, round(now_sec - (self.nutrition_started_at or now_sec))))
+        self.nutrition_on = False
+        self.nutrition_started_at = None
+        self.nutrition_target_end_at = None
+        self.last_nutrition_at_ms = int(now_sec * 1000)
+        self.last_nutrition_duration = elapsed
+        self.last_nutrition_mode = self.nutrition_trigger
+
+        if trigger == "SAFETY_LOCK":
+            self.cooldown_until = now_sec + self.guardrails.cooldown_sec
+            events.append(
+                SimulatorEvent(
+                    kind="activity_log",
+                    payload={
+                        "actuator": "nutrition_pump",
+                        "action": "OFF",
+                        "duration_seconds": elapsed,
+                        "trigger": trigger,
+                        "actor": self.device_id,
+                        "confirmed": True,
+                        "timestamp": SERVER_TIMESTAMP,
+                    },
+                )
+            )
+
     def evaluate_step(
         self,
         sensor_payload: Dict[str, Any],
@@ -370,8 +405,9 @@ class SmartFarmDeviceEngine:
         now_sec: float,
     ) -> Tuple[Dict[str, Any], List[SimulatorEvent]]:
         """
-        Memproses perintah Device Shadow (`controls`), logika mode AUTO,
-        guardrails safety_lock + cooldown auto-reset, serta deteksi notifikasi kritis.
+        Memproses Device Shadow (`controls` -> `actuator_status`) untuk Relay 1 (`irrigation_pump`)
+        dan Relay 2 (`nutrition_pump`), logika AUTO histeresis, guardrails `safety_lock`,
+        serta deduplikasi notifikasi kritis.
         """
         events: List[SimulatorEvent] = []
 
@@ -386,14 +422,14 @@ class SmartFarmDeviceEngine:
                         "type": "INFO",
                         "title": "Safety Lock dilepas otomatis",
                         "parameter": "irrigation_pump",
-                        "message": "Masa cooldown selesai. Pompa irigasi siap menerima perintah kembali.",
+                        "message": "Masa cooldown selesai. Relay irigasi & nutrisi siap menerima perintah kembali.",
                         "read": False,
                         "timestamp": SERVER_TIMESTAMP,
                     },
                 )
             )
 
-        # 2. Proses perintah dari node `controls` (Device Shadow)
+        # 2. Proses perintah dari node `controls` (Device Shadow Relay 1 & Relay 2)
         if isinstance(controls, dict):
             req_mode = controls.get("mode")
             if req_mode in ("MANUAL", "AUTO"):
@@ -402,18 +438,32 @@ class SmartFarmDeviceEngine:
             cmd_id = str(controls.get("command_id") or "")
             if cmd_id and cmd_id != self.last_command_id:
                 self.last_command_id = cmd_id
-                req_pump = controls.get("irrigation_pump")
-                raw_dur = controls.get("duration_seconds", 120)
-                try:
-                    req_dur = int(raw_dur)
-                except (TypeError, ValueError):
-                    req_dur = 120
+                target_actuator = str(controls.get("target_actuator") or "")
 
-                if req_pump is True:
-                    if self.safety_lock:
-                        # Tolak perintah ON saat safety_lock aktif
-                        pass
-                    elif not self.pump_on:
+                if target_actuator == "nutrition_pump":
+                    req_nutr = controls.get("nutrition_pump")
+                    try:
+                        req_dur = int(controls.get("nutrition_duration_seconds", 30))
+                    except (TypeError, ValueError):
+                        req_dur = 30
+                    if req_nutr is True and not self.safety_lock and not self.nutrition_on:
+                        clamped_dur = int(clamp(req_dur, 5, self.guardrails.max_nutrition_run_time_sec))
+                        self.nutrition_on = True
+                        self.nutrition_started_at = now_sec
+                        self.nutrition_target_end_at = now_sec + clamped_dur
+                        self.nutrition_trigger = "MANUAL"
+                        self.last_nutrition_at_ms = int(now_sec * 1000)
+                        self.last_nutrition_duration = clamped_dur
+                        self.last_nutrition_mode = "MANUAL"
+                    elif req_nutr is False and self.nutrition_on:
+                        self._stop_nutrition_pump(now_sec, "MANUAL", events)
+                elif target_actuator in ("", "irrigation_pump"):
+                    req_pump = controls.get("irrigation_pump")
+                    try:
+                        req_dur = int(controls.get("duration_seconds", 120))
+                    except (TypeError, ValueError):
+                        req_dur = 120
+                    if req_pump is True and not self.safety_lock and not self.pump_on:
                         clamped_dur = int(clamp(req_dur, 10, self.guardrails.max_run_time_sec))
                         self.pump_on = True
                         self.pump_started_at = now_sec
@@ -422,14 +472,12 @@ class SmartFarmDeviceEngine:
                         self.last_watering_at_ms = int(now_sec * 1000)
                         self.last_watering_duration = clamped_dur
                         self.last_watering_mode = "MANUAL"
-                elif req_pump is False and self.pump_on:
-                    # Stop Darurat
-                    self._stop_pump(now_sec, "MANUAL", events)
+                    elif req_pump is False and self.pump_on:
+                        self._stop_pump(now_sec, "MANUAL", events)
 
-        # 3. Cek Maximum Run-Time Guardrail (Safety Timeout -> safety_lock = True)
+        # 3. Cek Maximum Run-Time Guardrail Relay 1 (Pompa Irigasi) & Relay 2 (Pompa Nutrisi)
         if self.pump_on and self.pump_started_at is not None:
-            run_elapsed = now_sec - self.pump_started_at
-            if run_elapsed >= self.guardrails.max_run_time_sec:
+            if (now_sec - self.pump_started_at) >= self.guardrails.max_run_time_sec:
                 self.safety_lock = True
                 self._stop_pump(now_sec, "SAFETY_LOCK", events)
                 events.append(
@@ -437,37 +485,48 @@ class SmartFarmDeviceEngine:
                         kind="notification",
                         payload={
                             "type": "ERROR",
-                            "title": "Safety Lock Aktif — Pompa dimatikan paksa",
+                            "title": "Safety Lock Aktif — Pompa air dimatikan paksa",
                             "parameter": "irrigation_pump",
                             "message": (
-                                f"Pompa mencapai batas durasi maksimum "
-                                f"({self.guardrails.max_run_time_sec} detik) dan dihentikan otomatis. "
-                                f"Cooldown {self.guardrails.cooldown_sec} detik dimulai."
+                                f"Pompa air mencapai batas durasi maksimum ({self.guardrails.max_run_time_sec} detik) "
+                                f"dan dihentikan otomatis. Cooldown {self.guardrails.cooldown_sec} detik dimulai."
                             ),
                             "read": False,
                             "timestamp": SERVER_TIMESTAMP,
                         },
                     )
                 )
-            elif (
-                self.pump_trigger == "MANUAL"
-                and self.pump_target_end_at is not None
-                and now_sec >= self.pump_target_end_at
-            ):
-                # Selesai durasi siram manual one-shot
+            elif self.pump_trigger == "MANUAL" and self.pump_target_end_at is not None and now_sec >= self.pump_target_end_at:
                 self._stop_pump(now_sec, "MANUAL", events)
 
-        # 4. Logika Mode AUTO (Histeresis lokal) jika pembacaan sensor valid
+        if self.nutrition_on and self.nutrition_started_at is not None:
+            if (now_sec - self.nutrition_started_at) >= self.guardrails.max_nutrition_run_time_sec:
+                self.safety_lock = True
+                self._stop_nutrition_pump(now_sec, "SAFETY_LOCK", events)
+                events.append(
+                    SimulatorEvent(
+                        kind="notification",
+                        payload={
+                            "type": "ERROR",
+                            "title": "Safety Lock Aktif — Pompa nutrisi dimatikan paksa",
+                            "parameter": "nutrition_pump",
+                            "message": (
+                                f"Pompa nutrisi mencapai batas durasi maksimum ({self.guardrails.max_nutrition_run_time_sec} detik) "
+                                f"dan dihentikan otomatis. Cooldown {self.guardrails.cooldown_sec} detik dimulai."
+                            ),
+                            "read": False,
+                            "timestamp": SERVER_TIMESTAMP,
+                        },
+                    )
+                )
+            elif self.nutrition_target_end_at is not None and now_sec >= self.nutrition_target_end_at:
+                self._stop_nutrition_pump(now_sec, "MANUAL", events)
+
+        # 4. Logika Mode AUTO lokal (Relay 1 Pompa Irigasi)
         if sensor_payload.get("status_valid") and self.active_mode == "AUTO":
             moist = float(sensor_payload["soil_moisture"])
-            auto_on_limit = min(
-                self.guardrails.auto_on_moisture,
-                max(10.0, float(self.thresholds["soil_moisture"]["min"]) - 5.0),
-            )
-            auto_off_limit = min(
-                self.guardrails.auto_off_moisture,
-                float(self.thresholds["soil_moisture"]["max"]),
-            )
+            auto_on_limit = min(self.guardrails.auto_on_moisture, max(10.0, float(self.thresholds["soil_moisture"]["min"]) - 5.0))
+            auto_off_limit = min(self.guardrails.auto_off_moisture, float(self.thresholds["soil_moisture"]["max"]))
 
             if not self.pump_on and not self.safety_lock and now_sec >= self.cooldown_until:
                 if moist < auto_on_limit:
@@ -499,7 +558,7 @@ class SmartFarmDeviceEngine:
                                     "type": "INFO",
                                     "title": "Penyiraman otomatis dimulai",
                                     "parameter": "soil_moisture",
-                                    "message": f"Kelembapan tanah {moist:.1f}% (< {auto_on_limit:.1f}%). Pompa dinyalakan otomatis.",
+                                    "message": f"Kelembapan tanah {moist:.1f}% (< {auto_on_limit:.1f}%). Relay 1 (Pompa) dinyalakan otomatis.",
                                     "read": False,
                                     "timestamp": SERVER_TIMESTAMP,
                                 },
@@ -534,18 +593,22 @@ class SmartFarmDeviceEngine:
                 )
 
         # 6. Susun payload konfirmasi `actuator_status`
-        remaining_sec = 0
-        if self.pump_on and self.pump_target_end_at is not None:
-            remaining_sec = max(0, int(round(self.pump_target_end_at - now_sec)))
+        pump_rem = max(0, int(round(self.pump_target_end_at - now_sec))) if (self.pump_on and self.pump_target_end_at) else 0
+        nutr_rem = max(0, int(round(self.nutrition_target_end_at - now_sec))) if (self.nutrition_on and self.nutrition_target_end_at) else 0
 
         actuator_status = {
             "irrigation_pump": self.pump_on,
+            "nutrition_pump": self.nutrition_on,
             "active_mode": self.active_mode,
             "last_command_id": self.last_command_id,
-            "remaining_seconds": remaining_sec,
+            "remaining_seconds": pump_rem,
+            "nutrition_remaining_seconds": nutr_rem,
             "last_watering_at": self.last_watering_at_ms or 0,
             "last_watering_duration": self.last_watering_duration,
             "last_watering_mode": self.last_watering_mode,
+            "last_nutrition_at": self.last_nutrition_at_ms or 0,
+            "last_nutrition_duration": self.last_nutrition_duration,
+            "last_nutrition_mode": self.last_nutrition_mode,
             "last_updated": SERVER_TIMESTAMP,
             "safety_lock": self.safety_lock,
             "cooldown_until": int(self.cooldown_until * 1000) if self.cooldown_until > now_sec else 0,
@@ -605,7 +668,7 @@ def main() -> int:
     firmware_version = os.getenv("FIRMWARE_VERSION", "1.2.0")
 
     guardrails = (
-        GuardrailConfig(max_run_time_sec=15, cooldown_sec=20, notif_cooldown_sec=30)
+        GuardrailConfig(max_run_time_sec=15, max_nutrition_run_time_sec=10, cooldown_sec=20, notif_cooldown_sec=30)
         if args.fast_guardrail
         else GuardrailConfig()
     )
@@ -648,14 +711,14 @@ def main() -> int:
         client.login()
         print("[Auth] Login berhasil. Token akan diperbarui otomatis setiap < 55 menit.")
 
-        # Registrasi metadata awal perangkat
+        # Registrasi metadata awal perangkat (3 sensor + 2 relay)
         client.patch(
             f"devices/{device_id}",
             {
                 "name": device_name,
                 "firmware_version": firmware_version,
                 "sensors_installed": ["dht22", "soil_moisture", "sen0244_tds"],
-                "actuators_installed": ["irrigation_pump"],
+                "actuators_installed": ["irrigation_pump", "nutrition_pump"],
                 "last_seen": SERVER_TIMESTAMP,
             },
         )
@@ -671,9 +734,9 @@ def main() -> int:
     signal.signal(signal.SIGTERM, handle_stop)
 
     print(
-        f"[Simulator] Aktif ({'DRY-RUN' if args.dry_run else 'LIVE'}) | "
+        f"[Simulator] Aktif ({'DRY-RUN' if args.dry_run else 'LIVE'} | 3 SENSOR + 2 RELAY) | "
         f"Device: {device_id} | Anomaly: {args.anomaly} | "
-        f"MaxRun: {guardrails.max_run_time_sec}s | Cooldown: {guardrails.cooldown_sec}s"
+        f"MaxRun: {guardrails.max_run_time_sec}s/{guardrails.max_nutrition_run_time_sec}s | Cooldown: {guardrails.cooldown_sec}s"
     )
 
     last_history_push = 0.0
@@ -721,7 +784,8 @@ def main() -> int:
                 f"Soil={sensor_payload['soil_moisture']}% | "
                 f"TDS={sensor_payload['tds']}ppm (EC {sensor_payload['ec']}) | "
                 f"Mode={actuator_status['active_mode']} | "
-                f"Pump={'ON' if actuator_status['irrigation_pump'] else 'OFF'} | "
+                f"R1(Pump)={'ON' if actuator_status['irrigation_pump'] else 'OFF'} | "
+                f"R2(Nutr)={'ON' if actuator_status['nutrition_pump'] else 'OFF'} | "
                 f"Lock={actuator_status['safety_lock']} | "
                 f"Events={len(events)}"
             )

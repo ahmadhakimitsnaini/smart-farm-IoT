@@ -287,7 +287,7 @@ function updateCardsUI(state) {
   if (activePill && activeDot && activeText) {
     activePill.className = `sf-badge ${state.isOnline ? "sf-badge-normal" : "sf-badge-critical"}`;
     activeDot.className = `sf-dot ${state.isOnline ? "sf-dot-online" : "sf-dot-offline"}`;
-    activeText.textContent = state.isOnline ? "4 sensor aktif" : "Perangkat offline";
+    activeText.textContent = state.isOnline ? "3 sensor · 4 parameter" : "Perangkat offline";
   }
 
   const syncText = rootEl.querySelector("#mon-last-sync-text");
