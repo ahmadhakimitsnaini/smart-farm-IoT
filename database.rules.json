@@ -32,14 +32,18 @@
       ".read": "auth != null",
       ".write": "auth != null",
       "mode": { ".validate": "newData.val() == 'MANUAL' || newData.val() == 'AUTO'" },
+      "target_actuator": { ".validate": "newData.val() == 'irrigation_pump' || newData.val() == 'nutrition_pump' || newData.val() == 'mode'" },
       "irrigation_pump": { ".validate": "newData.isBoolean()" },
       "duration_seconds": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 180" },
+      "nutrition_pump": { ".validate": "newData.isBoolean()" },
+      "nutrition_duration_seconds": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 60" },
       "updated_at": { ".validate": "newData.isNumber()" }
     },
     "actuator_status": {
       ".read": "auth != null",
       ".write": "auth != null",
       "irrigation_pump": { ".validate": "newData.isBoolean()" },
+      "nutrition_pump": { ".validate": "newData.isBoolean()" },
       "active_mode": { ".validate": "newData.val() == 'MANUAL' || newData.val() == 'AUTO'" },
       "last_updated": { ".validate": "newData.isNumber()" },
       "safety_lock": { ".validate": "newData.isBoolean()" }
